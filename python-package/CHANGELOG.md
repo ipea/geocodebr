@@ -19,6 +19,10 @@
   cruzada com números removidos do CNEFE, o erro mediano caiu de 34 m para
   17 m, com custo de tempo desprezível
   ([issue #36](https://github.com/ipea/geocodebr/issues/36)).
+- Documentação de `geocode()` e README: na precisão `"numero_aproximado"`
+  (`da*` e `pa*`), o `desvio_metros` mede a dispersão dos pontos do CNEFE dos
+  números vizinhos usados na interpolação, e não o erro da interpolação, que
+  pode ser bem maior.
 
 ## [0.2.0] - 2026-10-01
 

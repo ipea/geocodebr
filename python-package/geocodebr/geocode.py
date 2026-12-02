@@ -165,6 +165,15 @@ def geocode(
     da localização encontrada. Com `resultado_completo = True`, o output
     também inclui a coluna `cod_setor` com o código do setor censitário.
 
+    Nos casos com número aproximado (`precisao` "numero_aproximado",
+    `tipo_resultado` `da*` e `pa*`), a coordenada é interpolada a partir dos
+    números vizinhos no mesmo logradouro, e o `desvio_metros` é a média dos
+    desvios dos pontos do CNEFE desses vizinhos: ele mede o quão dispersos
+    estão esses pontos, e **não** o erro da interpolação (a distância entre a
+    coordenada estimada e a localização real do imóvel). Esse erro pode ser
+    bem maior que o `desvio_metros`, sobretudo quando os números vizinhos
+    encontrados estão longe uns dos outros no logradouro.
+
     A interpretação dessas colunas, o significado de cada código de
     `tipo_resultado` e as regras de resolução de empates (comuns aos pacotes
     R e Python) estão documentadas na vignette "geocode":

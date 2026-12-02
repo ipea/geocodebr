@@ -221,7 +221,10 @@ Os resultados do `geocode()` são classificados em seis categorias de
 `precisao` ("numero", "numero_aproximado", "logradouro", "cep", "localidade" e
 "municipio"), desagregadas em códigos de `tipo_resultado` (e.g. `dn01`,
 `pa03`), e incluem a coluna `desvio_metros`, com uma estimativa da incerteza
-da localização encontrada. A interpretação dessas colunas, o significado de
+da localização encontrada. Nos casos com número aproximado (`da*` e `pa*`), o
+`desvio_metros` mede a dispersão dos pontos do CNEFE dos números vizinhos usados
+na interpolação, e não o erro da interpolação, que pode ser bem maior. A
+interpretação dessas colunas, o significado de
 cada código e as regras de resolução de empates estão documentadas na
 [**vignette "geocode"**](https://ipea.github.io/geocodebr/articles/geocode.html).
 
