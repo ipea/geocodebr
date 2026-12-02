@@ -233,6 +233,18 @@ grau de incerteza do resultado encontrado. Essa coluna informa que pelo menos
 95\% de todos os pontos do CNEFE que possuem corrêspondência com o endereço de
 input estão num raio de \code{x} metros da localização encontrada.
 
+\strong{Atenção aos casos com número aproximado} (\code{precisao}
+\code{"numero_aproximado"}, \code{tipo_resultado} \verb{da*} e \verb{pa*}). Nesses casos, o
+número do endereço não existe no CNEFE e a coordenada é interpolada a partir
+dos números vizinhos no mesmo logradouro. O \code{desvio_metros} informado é a
+média dos desvios dos pontos do CNEFE desses números vizinhos, ou seja, mede
+o quão dispersos estão esses pontos, e \strong{não} o erro da interpolação (a
+distância entre a coordenada estimada e a localização real do imóvel). Esse
+erro pode ser bem maior que o \code{desvio_metros}, sobretudo quando os números
+vizinhos encontrados estão longe uns dos outros no logradouro. Em testes com
+endereços de localização conhecida, o erro real ficou acima do
+\code{desvio_metros} na maior parte desses casos.
+
 Um desvio de até \code{30} metros, por exemplo, tende a representar um resultado
 muito confiável. A depender de como o dado geolocalizado será utilizado, até
 mesmos resultados com \code{desvio_metros} de até 500 ou 900 metros podem ser ser

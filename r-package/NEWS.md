@@ -8,6 +8,10 @@ ausente passa a ponderar os números vizinhos do CNEFE por `1/|Δn|^4`, em vez d
 cruzada com números removidos do CNEFE, o erro mediano caiu de 34 m para 17 m,
 com custo de tempo desprezível. Discussão na
 [issue #36](https://github.com/ipea/geocodebr/issues/36).
+- A documentação de `geocode()` e a vinheta de geolocalização passam a deixar
+claro que, na precisão `"numero_aproximado"` (`da*` e `pa*`), o `desvio_metros`
+mede a dispersão dos pontos do CNEFE dos números vizinhos usados na interpolação,
+e não o erro da interpolação, que pode ser bem maior.
 - A função `geocode()` agora roda na própria sessão do R no Linux, no macOS e no
 Windows fora do RStudio (Rterm, Rgui, Rscript), o que a deixa significamente mais
 rápida na geolocalização de grandes bases de dados. No Windows, dentro do RStudio
