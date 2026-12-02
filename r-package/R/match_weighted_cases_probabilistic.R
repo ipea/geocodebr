@@ -26,8 +26,9 @@ match_weighted_cases_probabilistic <- function(
 
   # 1st + 2nd steps: recalcula o logradouro provavel (Jaro)  eatualiza input_padrao_db   --------------------------------------------------------
   # aqui a gente pula os match_types_jaro_redundante, pq a etapa
-  # "pn0k" anterior ja fez esse trabalho para o mesmo candidato e mesmo corte
-  # (ver comentario em utils.R). Reexecutar ali e um no-op comprovado.
+  # "pn0k" correspondente (que roda antes no laco) ja fez esse trabalho para o
+  # mesmo candidato e mesmo corte (ver comentario em utils.R). Reexecutar ali e
+  # um no-op.
   if (!match_type %in% match_types_jaro_redundante) {
 
     # step 1: create small table with unique logradouros

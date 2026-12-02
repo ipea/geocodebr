@@ -35,3 +35,7 @@ python-package/benchmarks/data/
 
 # Claude Code — config local de máquina (não versionada)
 .claude/settings.local.json
+
+# dados locais grandes (benchmarks da issue #127; não versionar)
+/data_bh/
+/cadgeo_novo.parquet

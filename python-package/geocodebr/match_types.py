@@ -29,18 +29,25 @@ __all__ = [
 # da* (interpolação) precisa ser precedida pela dn* correspondente: a
 # interpolação divide por ABS(numero - numero_cnefe) e assume que os casos
 # de número exato já foram consumidos.
+#
+# Bloco com número: todo número exato com chave CEP e/ou bairro (dn01-03 e,
+# por similaridade, pn01-03) roda antes de qualquer interpolação com a chave
+# correspondente; dn04 (só município, sem checagem de CEP/bairro, risco de
+# homônimo) fica no fim. Invariantes: dn0k antes de da0k, pn0k antes de pa0k,
+# pn01 antes de pn02/pn03 (memoização do Jaro). Mesma ordem do pacote R
+# (all_possible_match_types em r-package/R/utils.R; issue #127).
 ALL_POSSIBLE_MATCH_TYPES = [
     "dn01",
+    "dn02",
+    "dn03",
     "da01",
     "pn01",
-    "pa01",
-    "dn02",
-    "da02",
     "pn02",
-    "pa02",
-    "dn03",
-    "da03",
     "pn03",
+    "pa01",
+    "da02",
+    "pa02",
+    "da03",
     "pa03",
     "dn04",
     "da04",
@@ -65,12 +72,17 @@ EXACT_TYPES_NO_NUMBER = {"dl01", "dl02", "dl03", "dl04", "dc01", "dc02", "db01",
 PROBABILISTIC_TYPES_NO_NUMBER = {"pl01", "pl02", "pl03", "pl04"}
 
 # match_types cujos calculos de Jaro em calculate_string_dist() são redundantes:
-# a etapa "pn0k" imediatamente anterior em ALL_POSSIBLE_MATCH_TYPES ja testou os
-# mesmos candidatos (mesmas key_cols, mesma tabela de referencia, mesmo corte)
-# contra as linhas que sobraram, e preencheu similaridade_logradouro. Como
-# calculate_string_dist() só recalcula onde similaridade_logradouro IS NULL,
-# reexecutar em pa0k e um no-op garantido (ver
+# a etapa "pn0k" correspondente, que roda antes em ALL_POSSIBLE_MATCH_TYPES, ja
+# testou os mesmos candidatos (mesmas key_cols, mesma tabela de referencia,
+# mesmo corte) contra as linhas que sobraram, e preencheu
+# similaridade_logradouro. Como calculate_string_dist() só recalcula onde
+# similaridade_logradouro IS NULL, reexecutar em pa0k e um no-op (ver
 # quality_reports/diagnoses/2026-08-23_geocode-diagnostico-performance.md §6).
+# Isso continua valendo com pn02/pn03 rodando entre pn01 e pa01 (e pn03 entre
+# pn02 e pa02): as linhas que eles preenchem deixam de ser NULL e não seriam
+# recalculadas em pa0k de qualquer jeito; as que seguem NULL já foram testadas
+# por pn0k. Nesse caso pa0k usa o logradouro escolhido por pn02/pn03 (mesmo
+# comportamento com ou sem o pulo, e igual ao pacote R).
 # NÃO inclui "pa04": pn04 está desativado, então não há etapa anterior que
 # preencha similaridade_logradouro para pa04 reaproveitar.
 MATCH_TYPES_JARO_REDUNDANTE = {"pa01", "pa02", "pa03"}
