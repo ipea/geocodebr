@@ -298,6 +298,19 @@ que pelo menos 95% de todos os pontos do CNEFE que possuem
 corrêspondência com o endereço de input estão num raio de `x` metros da
 localização encontrada.
 
+**Atenção aos casos com número aproximado** (`precisao`
+`"numero_aproximado"`, `tipo_resultado` `da*` e `pa*`). Nesses casos, o
+número do endereço não existe no CNEFE e a coordenada é interpolada a
+partir dos números vizinhos no mesmo logradouro. O `desvio_metros`
+informado é a média dos desvios dos pontos do CNEFE desses números
+vizinhos, ou seja, mede o quão dispersos estão esses pontos, e **não** o
+erro da interpolação (a distância entre a coordenada estimada e a
+localização real do imóvel). Esse erro pode ser bem maior que o
+`desvio_metros`, sobretudo quando os números vizinhos encontrados estão
+longe uns dos outros no logradouro. Em testes com endereços de
+localização conhecida, o erro real ficou acima do `desvio_metros` na
+maior parte desses casos.
+
 Um desvio de até `30` metros, por exemplo, tende a representar um
 resultado muito confiável. A depender de como o dado geolocalizado será
 utilizado, até mesmos resultados com `desvio_metros` de até 500 ou 900

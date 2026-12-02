@@ -12,6 +12,12 @@
   desprezível. Discussão na
   [issue](https://github.com/ipea/geocodebr/issues/36)
   [\#36](https://github.com/ipea/geocodebr/issues/36).
+- A documentação de
+  [`geocode()`](https://ipea.github.io/geocodebr/reference/geocode.md) e
+  a vinheta de geolocalização passam a deixar claro que, na precisão
+  `"numero_aproximado"` (`da*` e `pa*`), o `desvio_metros` mede a
+  dispersão dos pontos do CNEFE dos números vizinhos usados na
+  interpolação, e não o erro da interpolação, que pode ser bem maior.
 - A função
   [`geocode()`](https://ipea.github.io/geocodebr/reference/geocode.md)
   agora roda na própria sessão do R no Linux, no macOS e no Windows fora

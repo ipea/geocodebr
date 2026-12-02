@@ -389,6 +389,12 @@ div.columns.r-py > div.column { flex: 1 1 0; width: auto !important; min-width: 
 </section><section class="level3"><h3 id="desvio-em-metros">Desvio em metros<a class="anchor" aria-label="anchor" href="#desvio-em-metros"></a>
 </h3>
 <p>A coluna <code>desvio_metros</code> apresenta uma forma intuitiva e prática de saber o grau de incerteza do resultado encontrado. Essa coluna informa que pelo menos 95% de todos os pontos do CNEFE que possuem corrêspondência com o endereço de input estão num raio de x metros da localização encontrada.</p>
+<div>
+<blockquote>
+<p><strong>Desvio nos casos com número aproximado</strong></p>
+<p>Nos resultados com <code>precisao</code> <code>"numero_aproximado"</code> (<code>tipo_resultado</code> <code>da*</code> e <code>pa*</code>), o número do endereço não existe no CNEFE e a coordenada é interpolada a partir dos números vizinhos no mesmo logradouro. Nesses casos, o <code>desvio_metros</code> é a média dos desvios dos pontos do CNEFE desses números vizinhos: ele mede o quão dispersos estão esses pontos, e <strong>não</strong> o erro da interpolação, isto é, a distância entre a coordenada estimada e a localização real do imóvel. Esse erro pode ser bem maior que o <code>desvio_metros</code>, sobretudo quando os números vizinhos encontrados estão longe uns dos outros no logradouro. Em testes com endereços de localização conhecida, o erro real ficou acima do <code>desvio_metros</code> na maior parte desses casos.</p>
+</blockquote>
+</div>
 <p>Um desvio de <code>30</code> metros, por exemplo, tende a representar um resultado muito confiável. A depender de como o dado geolocalizado será utilizado, até mesmos resultados com um <code>desvio_metros</code> de até 500 ou 900 metros podem ser ser aceitáveis.</p>
 <p>A coluna <code>desvio_metros</code> pode ser particularmente útil para decidir por exemplo se um resultado encontrado com a <code>precisao</code> de CEP deveria ser aceitável. Muitas cidades do Brasil possuem um CEP único, o que tende a gerar resultados com altíssimo grau de incerteza. Em várias cidades, no entanto, um CEP pode ser circunscrito a uma área muito pequena e as vezes até um único edifício. Nesses casos, o valor do <code>desvio_metros</code> tende a ser bem pequeno.</p>
 </section></section><section class="level2"><h2 id="código-do-setor-censitário">Código do setor censitário<a class="anchor" aria-label="anchor" href="#c%C3%B3digo-do-setor-censit%C3%A1rio"></a>
