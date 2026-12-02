@@ -1,3 +1,14 @@
+
+library(duckdb)
+
+conn <- DBI::dbConnect(duckdb::duckdb())
+
+# Jaro similarity
+DBI::dbGetQuery(conn, "
+  SELECT jaro_similarity('ABC', 'ACD') AS similarity
+")
+
+
 # Medicao da oportunidade de um cache cumulativo (por par de strings) para o
 # calculo de distancia de Jaro em calculate_string_dist(), pedida pelo usuario
 # em 2026-08-26 -- ver conversa da sessao. Objetivo: quantificar, ANTES de
