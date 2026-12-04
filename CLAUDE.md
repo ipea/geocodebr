@@ -346,9 +346,13 @@ força o desempate pelo caminho "perdido".
 > demais) — por design, porque a distância de Jaro deve comparar só o texto do logradouro, nunca o número.
 > Se a tabela-raiz já estiver materializada, ela é filtrada de lá; senão, lê o parquet.
 
-**Etapa 4 — o laço de matching.** `all_possible_match_types` (`R/utils.R:292`) define **25 etapas em ordem
-fixa, da mais precisa para a menos precisa** (`pn04`, `pa04` e `pl04` existem no mapa de tabelas mas estão
-desativados na lista — "too costly"). A cada etapa: (a) `get_key_cols()` devolve as colunas-chave;
+**Etapa 4 — o laço de matching.** `all_possible_match_types` (`R/utils.R`) define **25 etapas em ordem
+fixa** (`pn04`, `pa04` e `pl04` existem no mapa de tabelas mas estão desativados na lista — "too costly").
+O bloco com número segue, desde a issue #127 (dez/2026), a ordem
+`dn01 dn02 dn03 da01 pn01 pn02 pn03 pa01 da02 pa02 da03 pa03 dn04 da04`: número exato com CEP e/ou bairro
+(inclusive por similaridade) antes de qualquer interpolação; `dn04` (só município, sem checagem de CEP/bairro,
+risco de homônimo) no fim. Depois vêm as 11 etapas sem número. Evidência e alternativas testadas:
+`quality_reports/diagnoses/2026-11-24_ordem-match-types.md`. A cada etapa: (a) `get_key_cols()` devolve as colunas-chave;
 (b) a etapa é **pulada** se alguma delas não existe no input **ou** se corresponde a um campo que o usuário
 não declarou (`campos_nao_declarados`) — o segundo teste é o que evita materializar tabela de referência
 para uma etapa que só encontraria `NULL`; (c) escolhe-se uma das 4 funções de match;
@@ -377,9 +381,12 @@ referência diferentes. O corte é `> 0.85` para `pn01`/`pa01`/`pl01` e `> 0.90`
 decrescente e depois ordem alfabética.
 
 Como corolário dessa memoização, `pa01`/`pa02`/`pa03` **pulam por completo** o Jaro e a criação da tabela
-`unique_logr_*`: a etapa `pn0k` imediatamente anterior tem o mesmo `key_cols`, a mesma tabela e o mesmo
-corte, então recalcular ali é um no-op comprovado (0 matches em 20.028 endereços). A lista está em
-`match_types_jaro_redundante` (`R/utils.R:374`) e a guarda em `match_weighted_cases_probabilistic.R`.
+`unique_logr_*`: a etapa `pn0k` correspondente, que roda antes, tem o mesmo `key_cols`, a mesma tabela e o
+mesmo corte, então recalcular ali é um no-op comprovado (0 matches em 20.028 endereços). Na ordem atual,
+`pn02`/`pn03` rodam entre `pn01` e `pa01`; o pulo continua no-op (as linhas que eles preenchem não seriam
+recalculadas de qualquer jeito), mas `pa01` pode usar o logradouro escolhido por `pn02`/`pn03` — ver o
+comentário de `match_types_jaro_redundante` em `R/utils.R`. A guarda fica em
+`match_weighted_cases_probabilistic.R`.
 `pa04` **não** entra nessa lista, porque `pn04` está desativado e não haveria etapa anterior para
 alimentar `similaridade_logradouro`.
 

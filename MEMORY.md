@@ -496,6 +496,11 @@ usuário — não tentar regenerar.
   nenhuma memória extra — a lentidão relatada na issue não se reproduz com o SQL atual. Varredura k = 2…11:
   platô nos internos a partir de k = 3, pontas/P0 melhoram até o nível do vizinho mais próximo; k = 4–5 equilibra;
   o tempo não depende de k. **Decisão (23/11):** adotado k = 4 nos dois pacotes (R e Python), não o M1n.
+  **Confirmada pelo mantenedor (23/11) após o teste no CadÚnico 43,9 M** (relatório §3.1): W4 = 6,1 min, igual ao
+  k = 1; M1n e M1n sem paridade = 7,0 min (+15%), mesma memória (32,8 GB). O M1n ganha só ~3,6 m de mediana
+  (13,8 vs 17,4 m no P1) e o W4 fica a 16 m de mediana do M1n no CadÚnico. **Não reabrir o M1n** por precisão: o
+  ganho não paga o tempo extra. Reavaliar só se o custo dos agregados do bracket cair (ex.: pré-cálculo no
+  `padronizacao_cnefe`).
 - `[LEARN:cnefe]` "Sinuosidade" calculada pelo percurso dos pontos **na ordem dos números** mede a desordem da
   numeração (números que vão e voltam numa rua reta), não a curva — 77% das ruas longas saíam "curvas". Errado:
   path/corda na ordem do número; certo: flecha p90 ÷ extensão em torno do eixo principal (PCA, sem pontos isolados),
@@ -516,3 +521,25 @@ usuário — não tentar regenerar.
   (`caminho_dados_exemplo()`/`carregar_dados_exemplo()` em `geocodebr/datasets.py`), nunca path
   relativo. **Por quê:** a falha é duplamente silenciosa — o git não reclama de arquivo
   ignorado e o build não reclama de arquivo ausente; o único fator de risco é o nome da pasta.
+- `[LEARN:interpolacao]` Regra "interpolar só dentro da faixa [mín, máx] do grupo" (sugestão 2 da #36): **não adotar**.
+  Pré-registrada, simulação CNEFE ponderada para o CadÚnico: W4f +2,5–4,5 p.p. de erros > 500 m; W4f1/W4f5/W4fL também
+  falham. Ajuda só quando a casa existe e o CEP/bairro está errado; piora com casa ausente do CNEFE e com digitação
+  (77% das interpoladas do CadÚnico não têm o número exato em lugar nenhum). Relatório
+  `quality_reports/diagnoses/2026-11-22_interpolacao-numero-ausente.md` §6. Não reabrir sem verdade independente.
+- `[LEARN:duckdb]` `hash(x, 'tag')` com vários argumentos dá bits baixos correlacionados entre tags — sorteios
+  "independentes" saem acoplados. Usar `hash(x::VARCHAR || 'tag')`. E `/` entre inteiros pode ser divisão
+  inteira (e `k * int` estoura INT32): fazer cast para DOUBLE em fórmulas com números do CNEFE (há números ~5e8).
+- `[LEARN:geocode]` Em da02/pa02/da04 a `localidade_encontrada` vem NULL (coluna livre); para saber a localidade
+  do resultado, extrair de `endereco_encontrado`.
+
+[LEARN:matching] `pn04`/`pa04`/`pl04` "é só descomentar em `all_possible_match_types`" → não é: o mapa de tabelas aponta para `municipio_logradouro_numero` / `municipio_logradouro`, que não existem no release do CNEFE (`download_cnefe()` falha). E estão desativadas de propósito: em 10 M do CadÚnico custam 34 s + 25 s + 11 s (as etapas mais caras do laço), resolvem ~2% das linhas e o ponto cai a 3,8–8,9 km (mediana) do centroide de CEP/bairro que a ordem atual devolve. Ver `quality_reports/diagnoses/2026-11-24_ordem-match-types.md`, "Lote 2".
+
+[LEARN:dados] Cadastro de endereços da PBH (dados.pbh.gov.br, dataset `endereco-cadastro-tecnico-municipal`; o antigo `endereco` foi descontinuado) → o servidor recebe 403 (o firewall bloqueia o IP), inclusive em `ckan.pbh.gov.br`; baixar pelo Chrome do usuário. O CSV (EPSG 31983, CEP como `30170137.0`) faz o sniffer do DuckDB falhar → ler com `data.table::fread(colClasses = "character")`.
+[LEARN:matching] Verdade PBH (29/11): a regra 2 de G (`pn02`/`pn03` antes de `pa01`/`pa02`) acerta em 90% das linhas decididas; a regra 1 (`da02`/`da03` antes de `pn01`/`pa01`) erra — salta para outra grafia da rua (G mais perto em só 13–31%). Ver `quality_reports/diagnoses/2026-11-24_ordem-match-types.md`, "Verdade da PBH".
+- [LEARN:benchmark] "B é 16% mais rápida que A" (lote 1, 0,84) → não se repetiu no lote 3 (1,04, mesma rodada). Razões de tempo de um lote só não sustentam afirmação; repetir junto antes de citar.
+- [LEARN:ordem] Antecipar `pn02` antes de `pa01` (ordens D, P, U) dobra o tempo de `pn02` (~15 → ~31 s em 10 M) e torna o `geocode()` ~19–22% mais lento (U 1,19 e P 1,22 em 10–15 rodadas) → é o custo da regra 2, que a verdade PBH mostrou correta (90% mais perto).
+- [LEARN:ordem] testar ordens uma a uma (18 de 32,4 M válidas) → construir a matriz linha × etapa sem DELETE (`16a_matriz_bh.R`): qualquer ordem vira "primeira candidata na ordem" e reproduz a saída real com 0 diferenças; permite busca exaustiva (PD sobre 2^14 subconjuntos).
+- [LEARN:verdade] "acerto = número existe na rua escolhida" premia todo salto para homônimo → medir cada candidata contra UMA casa-verdade por linha (única achada, ou a que bate CEP/bairro), e reportar as duas leituras (todas / só chave OK).
+- [LEARN:ordem] dn04 adiantado: certo nos saltos de 100 m–1 km (mesma rua, CEP do CNEFE diferente; 10,5 mil × 0,4 mil em BH), cara ou coroa nos saltos > 1 km. Adiantar dn04 não custa tempo (C = A).
+- [LEARN:ordem] "dn04 nos saltos > 1 km é cara ou coroa" (leitura "todas") → na leitura "chave" (verdade bate CEP/bairro do input) W1 erra muito mais que U nos saltos > 1 km (204 × 526 acertos em 833), com ou sem logradouro de confusão (RUA A, RUA 10…; 80% deles saltam > 1 km). Decisão 01/12: ordem U adotada nos dois pacotes, dn04 no fim (issue #127, branch match_sequence). Não reabrir sem nova verdade de campo.
+- [LEARN:cnefe] "toda combinação (logradouro, cep, localidade) da tabela com número existe na tabela sem número" → falso no v0.5.0: faltam 240 (logr+cep+localidade) e 234 (logr+localidade); logr+cep fecha (0). Não apoiar argumento de correção nessa premissa (20_verifica_U_pacote.R, 01/12).

@@ -2,6 +2,18 @@
 
 ## Mudanças pequenas (Minor changes)
 
+- Nova ordem das etapas com número em `geocode()`: as buscas por número exato com
+CEP ou bairro (`dn02`, `dn03` e, com logradouro por similaridade, `pn02`, `pn03`)
+passam a rodar antes de qualquer interpolação de número (`da*`, `pa*`). Antes, um
+endereço cujo número existe no CNEFE, mas com CEP ou bairro diferente do informado,
+saía com número interpolado. A busca só por município (`dn04`) continua por último.
+Numa base administrativa de 44 milhões de endereços (CadÚnico), a parcela com
+número exato sobe de 39% para 43,5%, e cerca de 4% dos resultados mudam de
+coordenada. Contra o cadastro de endereços da Prefeitura de Belo Horizonte, a
+ordem nova fica mais perto da casa verdadeira em 93% das linhas que mudam. Em
+troca, `geocode()` fica cerca de 15% a 20% mais lento (≈ 1 minuto a mais por 44
+milhões de endereços), por causa da busca por similaridade. Discussão na
+[issue #127](https://github.com/ipea/geocodebr/issues/127).
 - Na precisão `"numero_aproximado"` (`da*` e `pa*`), a interpolação do número
 ausente passa a ponderar os números vizinhos do CNEFE por `1/|Δn|^4`, em vez de
 `1/|Δn|`, dando mais peso aos números mais próximos. Em testes de validação

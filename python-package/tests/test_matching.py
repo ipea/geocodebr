@@ -12,7 +12,7 @@ from geocodebr.matching import (
 )
 from geocodebr.db import create_geocodebr_db
 from geocodebr.string_dist import calculate_string_dist
-from geocodebr.match_types import tables_still_needed
+from geocodebr.match_types import ALL_POSSIBLE_MATCH_TYPES, tables_still_needed
 from geocodebr.tables import drop_obsolete_tables, register_cnefe_table
 
 
@@ -408,11 +408,11 @@ def test_update_input_db_step_filter_deletes_same_rows(match_type):
 # ---------------------------------------------------------------------------
 
 
-def test_tables_still_needed_after_da03():
-    # after da03 both *_numero_* tables still serve da04/pn*/pa*;
-    # municipio_logradouro_numero_cep_localidade goes away after pa02
-    after_da03 = ["da04", "pn01", "pn02", "pn03", "pa01", "pa02", "pa03"]
-    tables = tables_still_needed(after_da03, [])
+def test_tables_still_needed_after_da03_steps():
+    # with these steps still to run, both *_numero_* tables are still needed
+    # (explicit list, independent of the loop order)
+    remaining = ["da04", "pn01", "pn02", "pn03", "pa01", "pa02", "pa03"]
+    tables = tables_still_needed(remaining, [])
     assert "municipio_logradouro_numero_localidade" in tables
     assert "municipio_logradouro_numero_cep_localidade" in tables
     assert "municipio" not in tables
@@ -425,6 +425,13 @@ def test_tables_still_needed_after_da03():
         "municipio",
         "unique_logr_municipio_logradouro_localidade",
     }
+    # in the actual loop order, municipio_logradouro_numero_cep_localidade is
+    # no longer needed once pa02 has run
+    i = ALL_POSSIBLE_MATCH_TYPES.index("pa02")
+    tables = tables_still_needed(ALL_POSSIBLE_MATCH_TYPES[i + 1 :], [])
+    assert "municipio_logradouro_numero_cep_localidade" not in tables
+    assert "municipio_logradouro_numero_localidade" in tables
+
     # a step whose field was not declared holds no table
     assert tables_still_needed(["dc01"], ["cep"]) == set()
     assert tables_still_needed([], []) == set()

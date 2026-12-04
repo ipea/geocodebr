@@ -442,18 +442,24 @@ get_key_cols <- function(match_type) {
 } # nocov end
 
 ### ideal sequence of match types
+# Bloco com numero: todo numero exato com chave CEP e/ou bairro (dn01-03 e,
+# por similaridade, pn01-03) roda antes de qualquer interpolacao com a chave
+# correspondente; dn04 (so municipio, sem checagem de CEP/bairro, risco de
+# homonimo) fica no fim. Invariantes: dn0k antes de da0k, pn0k antes de pa0k,
+# pn01 antes de pn02/pn03 (memoizacao do Jaro). Testes de ordem em
+# quality_reports/diagnoses/2026-11-24_ordem-match-types.md (issue #127).
 all_possible_match_types <- c(
   "dn01",
+  "dn02",
+  "dn03",
   "da01",
   "pn01",
-  "pa01",
-  "dn02",
-  "da02",
   "pn02",
-  "pa02",
-  "dn03",
-  "da03",
   "pn03",
+  "pa01",
+  "da02",
+  "pa02",
+  "da03",
   "pa03",
   "dn04",
   "da04", #"pn04", "pa04", # too costly
@@ -514,13 +520,21 @@ probabilistic_interpolation_types <- c(
 
 # pa01/pa02/pa03 tem exatamente o mesmo key_cols (get_key_cols()), a mesma
 # tabela de referencia (get_reference_table()) e o mesmo corte de similaridade
-# (get_prob_match_cutoff()) que pn01/pn02/pn03, a etapa imediatamente anterior
-# em all_possible_match_types. calculate_string_dist() so calcula Jaro para
+# (get_prob_match_cutoff()) que pn01/pn02/pn03, que rodam antes deles em
+# all_possible_match_types. calculate_string_dist() so calcula Jaro para
 # linhas com similaridade_logradouro IS NULL -- ou seja, as linhas que sobram
-# para pa0k sao exatamente as que pn0k ja testou contra o mesmo candidato com o
-# mesmo corte e nao passou. Recalcular em pa0k e um no-op garantido (medido:
-# 0 matches em pa01/pa02/pa03 em 20.028 enderecos -- ver
+# para pa0k sao as que pn0k ja testou contra o mesmo candidato com o mesmo
+# corte e nao passou. Recalcular em pa0k e um no-op (medido: 0 matches em
+# pa01/pa02/pa03 em 20.028 enderecos -- ver
 # quality_reports/diagnoses/2026-08-23_geocode-diagnostico-performance.md §6).
+# Isso continua valendo com pn02/pn03 rodando entre pn01 e pa01 (e pn03 entre
+# pn02 e pa02): as linhas que eles preenchem deixam de ser NULL e nao seriam
+# recalculadas em pa0k de qualquer jeito; as que seguem NULL ja foram testadas
+# por pn0k. Nesse caso pa0k usa o logradouro escolhido por pn02/pn03 (mesmo
+# comportamento com ou sem o pulo). Em geral esse logradouro nao casa em pa01
+# (no 1 M do CadUnico, todo id casado em pa01/pa02 ja tinha similaridade depois
+# de pn01/pn02), mas nao e garantido: ~240 combinacoes (logradouro, cep,
+# localidade) da tabela com numero faltam na tabela sem numero (CNEFE v0.5.0).
 # NAO inclui "pa04": pn04 esta desativado (# too costly, ver acima), entao nao
 # ha etapa anterior que preencha similaridade_logradouro para pa04 reaproveitar.
 # Se pn04/pa04 forem reativados juntos, pa04 pode entrar aqui; separados, nao.

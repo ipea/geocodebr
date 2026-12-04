@@ -4,12 +4,14 @@ on:
       - main
     paths:
       - python-package/**
+      - r-package/R/utils.R
       - .github/workflows/python-check.yaml
   pull_request:
     branches:
       - main
     paths:
       - python-package/**
+      - r-package/R/utils.R
       - .github/workflows/python-check.yaml
 
 name: python-check

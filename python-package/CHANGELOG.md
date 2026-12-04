@@ -4,6 +4,15 @@
 
 ### Alterado
 
+- `geocode()`: nova ordem das etapas com número, a mesma do pacote R. As buscas
+  por número exato com CEP ou bairro (`dn02`, `dn03` e, com logradouro por
+  similaridade, `pn02`, `pn03`) passam a rodar antes de qualquer interpolação de
+  número (`da*`, `pa*`); a busca só por município (`dn04`) continua por último.
+  Mais endereços saem com número exato, e cerca de 4% dos resultados mudam de
+  coordenada numa base administrativa de 44 milhões de endereços. Contra o
+  cadastro de endereços da Prefeitura de Belo Horizonte, a ordem nova fica mais
+  perto da casa verdadeira em 93% das linhas que mudam
+  ([issue #127](https://github.com/ipea/geocodebr/issues/127)).
 - `geocode()`: na precisão `"numero_aproximado"` (`da*` e `pa*`), a
   interpolação do número ausente passa a ponderar os números vizinhos do CNEFE
   por `1/|Δn|^4`, em vez de `1/|Δn|`, como no pacote R. Em testes de validação

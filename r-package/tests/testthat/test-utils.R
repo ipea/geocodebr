@@ -200,3 +200,36 @@ test_that("tabelas_necessarias() cobre as tabelas que register_unique_logradouro
     expect_true(all(esperadas %in% tabelas))
   }
 })
+
+test_that("ordem das etapas com numero (issue #127)", {
+  ordem <- geocodebr:::all_possible_match_types
+  numeradas <- ordem[grepl("^(dn|da|pn|pa)0[1-4]$", ordem)]
+
+  # ordem adotada: numero exato com chave CEP e/ou bairro antes de interpolar
+  expect_identical(
+    numeradas,
+    c("dn01", "dn02", "dn03", "da01", "pn01", "pn02", "pn03",
+      "pa01", "da02", "pa02", "da03", "pa03", "dn04", "da04")
+  )
+  # as etapas sem numero vem depois do bloco numerado
+  expect_identical(ordem[seq_along(numeradas)], numeradas)
+
+  pos <- function(mt) match(mt, ordem)
+  for (k in c("01", "02", "03", "04")) {
+    expect_lt(pos(paste0("dn", k)), pos(paste0("da", k)))
+  }
+  for (k in c("01", "02", "03")) {
+    expect_lt(pos(paste0("pn", k)), pos(paste0("pa", k)))
+  }
+  # memoizacao do Jaro: pn01 preenche similaridade_logradouro antes de pn02/pn03
+  expect_lt(pos("pn01"), pos("pn02"))
+  expect_lt(pos("pn01"), pos("pn03"))
+
+  interpolacao_com_chave <- c("da01", "da02", "da03", "pa01", "pa02", "pa03")
+  # numero exato com CEP ou bairro antes de qualquer interpolacao
+  expect_lt(max(pos(c("dn02", "dn03"))), min(pos(interpolacao_com_chave)))
+  # o mesmo por similaridade, antes de toda interpolacao exceto da01
+  expect_lt(max(pos(c("pn02", "pn03"))), min(pos(setdiff(interpolacao_com_chave, "da01"))))
+  # dn04 (so municipio) depois de toda interpolacao com chave CEP/bairro
+  expect_gt(pos("dn04"), max(pos(interpolacao_com_chave)))
+})
