@@ -40,3 +40,10 @@ python-package/benchmarks/data/
 /data_bh/
 /cadgeo_novo.parquet
 /quality_reports/comparisons/*/saidas/
+
+# memória de processo do workflow Claude (local, não versionar);
+# diagnoses/ e comparisons/ continuam versionados
+**/quality_reports/session_logs/
+**/quality_reports/plans/
+**/quality_reports/specs/
+**/quality_reports/merges/
