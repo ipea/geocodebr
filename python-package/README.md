@@ -276,8 +276,7 @@ No Windows, o `python.exe` roda por padrão no heap NT legacy e não no mais
 moderno e eficaz Segment Heap. O heap legado degrada sob alocação multithread
 intensa do DuckDB: o `geocode()` fica mais lento e piora a cada chamada na
 mesma sessão (contexto em
-[duckdb/duckdb#24027](https://github.com/duckdb/duckdb/issues/24027) e no
-[relatório de diagnóstico do pacote](../quality_reports/diagnoses/2026-09-04_geocode-deterioracao-python-diagnostico.md)).
+[duckdb/duckdb#24027](https://github.com/duckdb/duckdb/issues/24027)).
 
 O pacote mitiga o problema de duas formas:
 
