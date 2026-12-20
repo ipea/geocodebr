@@ -5,9 +5,6 @@ data_path <- system.file("extdata/large_sample.parquet", package = "geocodebr")
 input_df <- arrow::read_parquet(data_path)
 
 
-ncores <- 7
-
-
 campos <- geocodebr::definir_campos(
   logradouro = 'logradouro',
   numero = 'numero',
@@ -17,11 +14,10 @@ campos <- geocodebr::definir_campos(
   estado = 'uf'
 )
 
-input_df$logradouro <- NULL
-input_df$numero <- NULL
 
-bench::mark(iterations = 3,
-  a <- geocodebr::geocode(
+# bench::mark(iterations = 3,
+bench::bench_time(
+  a <- geocode(
     enderecos = input_df,
     campos_endereco = campos,
     n_cores = 7,

@@ -20,7 +20,7 @@ README são em **português**. Todo conteúdo voltado ao usuário deve seguir is
 
 ## Princípios centrais
 
-- **Plano primeiro** — entrar em plan mode antes de tarefas não triviais; salvar planos em `quality_reports/plans/`
+- **Plano primeiro** — entrar em plan mode antes de tarefas não triviais; salvar planos em `quality_reports/plans/` (local, não versionado)
 - **`R/` é autoritativo** — `man/` (documentação) e `NAMESPACE` são **gerados** pelo roxygen2. Nunca editar
   à mão; editar os blocos roxygen em `R/` e rodar `devtools::document()`
 - **O portão de release é `R CMD check --as-cran`** — 0 erros, 0 warnings, e toda NOTE restante justificada
@@ -41,6 +41,20 @@ Contexto entre sessões vive em [MEMORY.md](MEMORY.md); planos, specs e logs de 
 em `~/.claude` (compartilhados com flightsbr / enderecobr) e chegam aqui por path-scoping — veja
 "Skills vivas aqui" abaixo para o que de fato opera neste repo.
 
+**Política de versionamento de `quality_reports/`** (desde 20/12/2026): a pasta **inteira** é local e
+ignorada pelo git (`**/quality_reports/` no `.gitignore`) — planos, logs, specs, diagnósticos e scripts
+de comparação. Arquivos que já estavam no histórico continuam lá, mas não são mais atualizados.
+
+Consequências: (1) **nada versionado pode depender de `quality_reports/`** — código, testes, CI e
+README não devem citar arquivos dela, porque eles não existem num clone (nem para os co-mantenedores do
+porte Python). Uma conclusão que precisa ser compartilhada vai para a issue/PR no GitHub, para um
+comentário no próprio código, para o MEMORY.md ou para a documentação do pacote. (2) Diagnósticos e
+benchmarks não sincronizam entre máquinas; são locais. (3) Referências antigas a `quality_reports/`
+ainda existem em comentários de `R/` e `geocodebr/`, em benchmarks e testes do Python, na CI
+(`python-deterioracao.yaml`) e num link do `python-package/README.md` — este último quebra no GitHub e
+deve ser corrigido primeiro; os demais, quando o arquivo for tocado. Os caminhos citados mais abaixo neste
+arquivo também são locais.
+
 ---
 
 ## Estrutura de pastas
@@ -57,9 +71,10 @@ geocodebr/
 ├── codecov.yml                   # Fica na raiz — é onde o backend do Codecov procura por padrão
 ├── .github/workflows/            # R: check, check_as_cran, pkgdown, readme_rmd, rhub, test-coverage
 │                                  # Python: python-check, python-parity, python-deterioracao, python-publish-pypi
-├── quality_reports/               # Planos, specs, logs de sessão, relatórios de merge, diagnoses
-│                                  #   único lugar certo; r-package/quality_reports/ é resíduo de uma
-│                                  #   sessão rodada com cwd em r-package/ (limpar)
+├── quality_reports/               # LOCAL, ignorada pelo git (ver política acima): planos, logs,
+│                                  #   diagnósticos, comparações. Único lugar certo;
+│                                  #   r-package/quality_reports/ é resíduo local de uma sessão
+│                                  #   rodada com cwd em r-package/
 ├── templates/                    # Templates de log de sessão / spec / relatório de qualidade
 ├── python-package/                # O pacote Python geocodebr (ver "Pacote Python")
 │   ├── pyproject.toml / uv.lock   # hatchling; deps: duckdb, pyarrow, polars, enderecobr, h3, requests

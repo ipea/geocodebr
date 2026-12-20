@@ -507,6 +507,12 @@ usuário — não tentar regenerar.
   com a desordem como atributo separado. **Por quê:** o CNEFE tem muita numeração não monotônica.
 - `[LEARN:desvio]` Nos casos interpolados, `desvio_metros` = média dos desvios dos pontos usados (mediana 6 m) e cobre
   só 3–8% dos erros reais do método atual. Não usar como incerteza da interpolação sem recalibrar.
+- `[LEARN:desvio]` (01/12) `max(desvio_vizinho, c·dist(L,U)/2)` **não serve** para `da*/pa*`: no PBH, c = 6,95
+  (calibrado em P1) cobre 78,9%, e o c que daria 95% no PBH é ~77 (erro não escala com o vão); 50–70% das linhas não
+  têm L e U (fallback cobre 2–9%); custo ~3–6% no geocode. Não reabrir sem outra ideia (§7 do diagnóstico 2026-11-22).
+- `[LEARN:desempate]` `desvio_metros` é chave de desempate em `trata_empates_geocode_duckdb.R` (ORDER BY
+  contagem_cnefe DESC, desvio_metros, ...). Errado: tratar mudança no cálculo do desvio como só cosmética; certo:
+  ela muda o ponto escolhido em empates (0,5% dos ids no CadÚnico 1 M) — portões de identidade com `resolver_empates = FALSE`.
 - `[LEARN:duckdb]` `ASOF JOIN` contra a tabela nacional (50 M linhas) ordena a referência inteira a cada chamada
   (~70 s, 27 GB); mesmo filtrada, foi mais lenta que join + `GROUP BY` com `arg_max(...) FILTER (...)`, que dá a
   mesma resposta para vizinho inferior/superior.
@@ -543,3 +549,5 @@ usuário — não tentar regenerar.
 - [LEARN:ordem] dn04 adiantado: certo nos saltos de 100 m–1 km (mesma rua, CEP do CNEFE diferente; 10,5 mil × 0,4 mil em BH), cara ou coroa nos saltos > 1 km. Adiantar dn04 não custa tempo (C = A).
 - [LEARN:ordem] "dn04 nos saltos > 1 km é cara ou coroa" (leitura "todas") → na leitura "chave" (verdade bate CEP/bairro do input) W1 erra muito mais que U nos saltos > 1 km (204 × 526 acertos em 833), com ou sem logradouro de confusão (RUA A, RUA 10…; 80% deles saltam > 1 km). Decisão 01/12: ordem U adotada nos dois pacotes, dn04 no fim (issue #127, branch match_sequence). Não reabrir sem nova verdade de campo.
 - [LEARN:cnefe] "toda combinação (logradouro, cep, localidade) da tabela com número existe na tabela sem número" → falso no v0.5.0: faltam 240 (logr+cep+localidade) e 234 (logr+localidade); logr+cep fecha (0). Não apoiar argumento de correção nessa premissa (20_verifica_U_pacote.R, 01/12).
+- [LEARN:rais] "movers" RAIS 2019 × 2023 = mudança de endereço → ~2/3 dos vínculos dos 100 maiores são artefato: na RAIS 2019 só 71% dos logradouros têm tipo (98,5% em 2023) e `RIO APODI` × `RUA RIO APODI` (Jaro 0,82) não passa no corte → dc/db em 2019, dn/da em 2023. Ver `quality_reports/diagnoses/2026-12-02_rais-movers-artefatos-geocode.md`.
+- [LEARN:cep] "CEP do input contradiz dn04/da04 → rejeitar" → não adotar: em Contagem o CEP da RAIS aponta no CNEFE para outra rua (match usa CEP em 45–52% × ~88% em BH); ali o dn04/da04 está certo e o dc0x errado.

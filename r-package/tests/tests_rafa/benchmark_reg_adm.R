@@ -1,5 +1,5 @@
 # possivel local de mlehora:
-# - a funcao register_cnefe_table ser seletiva nas colunas q registra a depender de resultatado_completo F 
+# - a funcao register_cnefe_table ser seletiva nas colunas q registra a depender de resultatado_completo F
 # devtools::load_all('.')
 # devtools::load_all("./r-package/")
 
@@ -56,7 +56,7 @@ df <- cad_con |>
          cep,
          bairro) |>
   dplyr::compute() |>
-  dplyr::slice_sample(n = sample_size) |> # sample 20K
+  # dplyr::slice_sample(n = sample_size) |> # sample 20K
   dplyr::collect()
 
 df$id <- 1:nrow(df)
@@ -76,14 +76,14 @@ stop()
 gc(T,T,T)
 
 #bench::system_time(
-bench::mark(iterations = 1,
+bench::mark(iterations = 5,
   # cadgeo_novo <- geocodebr:::geocode_core(
   cadgeo_novo <- geocode(
     enderecos  = df,
     campos_endereco = campos,
     n_cores = 7, # 7
     verboso = T,
-    resultado_completo = T,
+    resultado_completo = F,
     resultado_sf = F,
     resolver_empates = T,
     padronizar_enderecos = T,
@@ -95,9 +95,10 @@ bench::mark(iterations = 1,
 # 43 milhoes, n_cores = NULL
 #                    process    real
 # v0.6.4 CRAN          3.17m  14.45m
-# v0.7.0 devendbr2      2.2m     15m
-#   expression            min median `itr/sec` mem_alloc `gc/sec` n_itr  n_gc total_time result memory     time       gc      
-# devEndbr2 claude      12.7m  12.7m   0.00132     8.5GB  0.00132     1     1      12.7m <df>   <Rprofmem> <bench_tm> <tibble>
+#   expression            min median `itr/sec` mem_alloc `gc/sec` n_itr  n_gc total_time result memory     time       gc
+# v0.7.0 CRAN duck1.5   7.51m  7.51m   0.00222    5.98GB  0.00222     1     1      7.51m <df>   <Rprofmem>
+# v0.7.0 CRAN duck 2.0  7.31m  7.31m   0.00228    4.25GB   0.0114     1     5      7.31m <df>   <Rprofmem>
+
 
 
 2+2
@@ -122,7 +123,9 @@ bench::mark(iterations = 1,
 # v0.4.0 CRAN       3.3h   3.3h 0.0000843    34.5GB  0.00244     1    29       3.3h <dt>   <Rprofmem> <bench_tm> <tibble>
 # v0.5.0 CRAN      24.9m  24.9m  0.000670    4.12GB  0.00134     1     2      24.9m <df>
 # v0.6.4 CRAN      18.7m  18.7m  0.000891    3.92GB  0.00178     1     2      18.7m <df>   <Rprofmem> <bench_tm> <tibble>
-# devEndbr2        15.55
+# v0.7.0 CRAN      12.9m  12.9m   0.00129    5.32GB  0.00129     1     1      12.9m <df>   <Rprofmem> <bench_tm> <tibble>
+# v0.7.0 CRAN      7.31m  7.31m   0.00228    4.25GB   0.0114     1     5      7.31m <df>   <Rprofmem>
+
 
 #claude core null  12.7m  12.7m   0.00132     8.5GB  0.00132     1     1      12.7m <df>   <Rprofmem> <bench_tm> <tibble>
 
@@ -132,7 +135,7 @@ bench::mark(iterations = 1,
 
 
 # 43 milhoes
-# # v0.7.0 enderebr2  
+# # v0.7.0 enderebr2
 #                              step_sec total_sec step_relative
 #                 Padronizacao   117.33    117.33          17.5
 #               Download cnefe     5.67    123.00           0.8
@@ -145,7 +148,7 @@ bench::mark(iterations = 1,
 #                Merge results   100.13    669.02          15.0
 
 # 10 milhoes
-# # v0.7.0 enderebr2  
+# # v0.7.0 enderebr2
 #                              step_sec total_sec step_relative
 #                        Start     0.00      0.00           0.0
 #                 Padronizacao    30.78     30.78          13.6
@@ -250,10 +253,9 @@ bench::bench_time(
 a <- data.table::rbindlist(a)
 )
 
-quantile(a$desvio_metros, na.rm = T, probs = c(0.5, 0.7, 0.75, 0.8, 0.85, 0.9))
-  # 50%   70%   75%   80%   85%   90%
-  #   7   228   451   864  2418 10763
-
+quantile(cadgeo_novo$desvio_metros, na.rm = T, probs = c(0.5, 0.7, 0.75, 0.8, 0.85, 0.9))
+# 50%   70%   75%   80%   85%   90%
+#   7   216   426   810  2111 10206
 
 # rais --------------------------------------------------------------------
 
