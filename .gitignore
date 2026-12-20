@@ -39,11 +39,9 @@ python-package/benchmarks/data/
 # dados locais grandes (benchmarks da issue #127; não versionar)
 /data_bh/
 /cadgeo_novo.parquet
-/quality_reports/comparisons/*/saidas/
 
-# memória de processo do workflow Claude (local, não versionar);
-# diagnoses/ e comparisons/ continuam versionados
-**/quality_reports/session_logs/
-**/quality_reports/plans/
-**/quality_reports/specs/
-**/quality_reports/merges/
+# quality_reports/ inteiro é local (planos, logs, diagnósticos, comparações) — não versionar
+**/quality_reports/
+
+# bases locais de teste (CadÚnico etc., dados pessoais e > 100 MB) — nunca versionar
+/sample_data/
