@@ -23,6 +23,26 @@
   (`da*` e `pa*`), o `desvio_metros` mede a dispersão dos pontos do CNEFE dos
   números vizinhos usados na interpolação, e não o erro da interpolação, que
   pode ser bem maior.
+- `geocode_reverso()`: a função agora para com uma mensagem clara quando o input
+  tem colunas com nomes que ela cria no output ou usa internamente (`estado`,
+  `municipio`, `logradouro`, `cep`, `localidade`, `distancia_metros`, `rn` ou
+  `tempidgeocodebr`, sem diferenciar maiúsculas de minúsculas), como no pacote
+  R. Antes, os campos de endereço encontrados saíam com o sufixo `_encontrado`
+  nesses casos, e as colunas `rn` e `distancia_metros` podiam levar a um
+  resultado errado. O mesmo vale para uma coluna comum chamada `geometry` quando
+  a coluna de geometria tem outro nome: antes, ela sumia do output sem aviso.
+- `geocode()`: a função agora para com uma mensagem clara quando o input tem
+  colunas com nomes que começam com `h3_`, como no pacote R. Antes, uma coluna
+  `h3_09` no input com `h3_res=9` gerava um erro obscuro do DuckDB.
+- `geocode_reverso()`: a distância agora é medida na superfície da Terra, e não
+  mais num mapa plano com uma única zona UTM (23S) para o país inteiro, como no
+  pacote R. Antes, a coluna `distancia_metros` saía em geral maior do que a
+  distância real: cerca de 0,2% na maioria dos pontos, 5% no oeste da Amazônia e
+  até 13% no extremo oeste do Acre. Por isso, alguns pontos com endereço dentro
+  de `dist_max` sumiam do output. O endereço encontrado continua o mesmo, mas o
+  valor de `distancia_metros` muda um pouco em quase todos os pontos. Quando dois
+  endereços estão exatamente à mesma distância, a função agora devolve sempre o
+  mesmo.
 
 ## [0.2.0] - 2026-10-01
 

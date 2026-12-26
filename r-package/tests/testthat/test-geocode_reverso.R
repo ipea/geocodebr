@@ -44,6 +44,168 @@ test_that("expected output", {
 
 
 
+# pontos em que a busca antiga (por municipio + buffer) errava:
+# 1) BA, logo ao sul do limite de Gaviao: endereco mais proximo a 408 m, em Gaviao
+# 2) CE, perto do limite de Chaval: unico endereco no raio a 715 m, em Chaval
+# 3) MG: unico endereco no raio a 995,0 m
+dificeis <- sf::st_as_sf(
+  data.frame(
+    id = 1:3,
+    lon = c(-39.76564184, -41.253238364, -42.578866),
+    lat = c(-11.59347856, -3.184648907, -21.119082)
+  ),
+  coords = c("lon", "lat"),
+  crs = 4674
+)
+
+test_that("endereco mais proximo perto de limite municipal e do limite do raio", {
+
+  output <- tester(pontos = dificeis)
+  testthat::expect_equal(output$id, 1:3)
+  testthat::expect_equal(output$municipio, c("GAVIAO", "CHAVAL", "MIRAI"))
+  testthat::expect_equal(
+    output$distancia_metros,
+    c(407.5544, 715.3430, 994.9707),
+    tolerance = 1e-6
+  )
+
+  # o resultado de um ponto nao depende dos outros pontos do input
+  for (i in 1:3) {
+    testthat::expect_equal(
+      sf::st_drop_geometry(tester(pontos = dificeis[i, ])),
+      sf::st_drop_geometry(output[i, ])
+    )
+  }
+})
+
+
+test_that("input chega intacto ao output", {
+
+  p <- dificeis[c(3, 1, 1), ]
+  p[["nome com espaco"]] <- 1:3
+  p$order <- c("a", NA, "S\u00e3o")
+  p$ID <- 4:6
+  p$fator <- factor(c("b", "a", "b"))
+  p$z <- as.Date("2026-01-01") + 0:2
+
+  output <- tester(pontos = p)
+  cols_input <- c("id", "nome com espaco", "order", "ID", "fator", "z")
+  testthat::expect_equal(
+    names(output),
+    c(cols_input, "estado", "municipio", "logradouro", "cep", "localidade",
+      "distancia_metros", "geometry")
+  )
+  testthat::expect_equal(
+    as.data.frame(output)[, cols_input],
+    as.data.frame(p)[, cols_input],
+    ignore_attr = "row.names"
+  )
+  testthat::expect_identical(
+    sf::st_coordinates(output),
+    sf::st_coordinates(p)
+  )
+
+  # coluna de geometria com outro nome, como em arquivos GeoPackage
+  p <- dificeis
+  sf::st_geometry(p) <- "geom"
+  testthat::expect_equal(tester(pontos = p), tester(pontos = dificeis))
+
+  # ponto vazio e ponto sem endereco no raio saem do output
+  p <- dificeis
+  p$geometry[2] <- sf::st_point()
+  testthat::expect_equal(tester(pontos = p)$id, c(1, 3))
+})
+
+
+test_that("separador decimal com virgula", {
+  original <- options(OutDec = ",")
+  on.exit(options(original))
+  testthat::expect_equal(
+    tester(pontos = dificeis, dist_max = 1000.5)$municipio,
+    c("GAVIAO", "CHAVAL", "MIRAI")
+  )
+})
+
+
+# As distancias esperadas foram calculadas a parte, com a geodesica do GRS80
+# (pyproj). Em Rio Branco, a zona UTM 23S aumentava a distancia em 8% e o ponto
+# sumia do output
+test_that("distancia medida na superficie da Terra, longe do meridiano -45", {
+  rio_branco <- sf::st_as_sf(
+    data.frame(id = 1, lon = -67.69935991, lat = -10.085550363),
+    coords = c("lon", "lat"),
+    crs = 4674
+  )
+  output <- tester(pontos = rio_branco, dist_max = 1000)
+  testthat::expect_equal(output$municipio, "RIO BRANCO")
+  testthat::expect_equal(output$distancia_metros, 980.3156, tolerance = 1e-6)
+  testthat::expect_error(tester(pontos = rio_branco, dist_max = 980))
+})
+
+
+test_that("nenhum endereco no raio de busca", {
+  mar <- sf::st_as_sf(
+    data.frame(id = 1, lon = -30, lat = -20),
+    coords = c("lon", "lat"),
+    crs = 4674
+  )
+  testthat::expect_error(tester(pontos = mar), regexp = "foi encontrado")
+})
+
+
+test_that("input com colunas de nomes reservados", {
+
+  # antes da guarda, o endereco encontrado era descartado em silencio e o output
+  # ficava com o valor do usuario ('logradouro' etc), ou a funcao duplicava ou
+  # perdia pontos ('rn'). O DuckDB ignora maiusculas, dai o teste com 'Cep'
+  reservadas <- c(
+    'estado', 'municipio', 'logradouro', 'cep', 'localidade',
+    'distancia_metros', 'rn', 'tempidgeocodebr',
+    'Cep', 'LOGRADOURO', 'RN'
+  )
+
+  for (coluna in reservadas) {
+    p <- points
+    p[[coluna]] <- "a"
+    # nome entre aspas, como aparece na lista de colunas em conflito
+    testthat::expect_error(
+      tester(pontos = p),
+      regexp = paste0('"', coluna, '"'),
+      fixed = TRUE,
+      info = coluna
+    )
+  }
+
+  # a mensagem lista todas as colunas em conflito, e so elas
+  p <- points
+  p$rn <- 1
+  p$Cep <- "a"
+  p$cep_original <- "a"
+  erro <- testthat::expect_error(tester(pontos = p), regexp = "nomes reservados")
+  testthat::expect_match(conditionMessage(erro), '"rn" e "Cep"', fixed = TRUE)
+  testthat::expect_no_match(conditionMessage(erro), 'cep_original')
+
+  # coluna comum chamada 'geometry', quando a de geometria tem outro nome
+  p <- points
+  sf::st_geometry(p) <- "geom"
+  p$geometry <- "a"
+  testthat::expect_error(tester(pontos = p), regexp = '"geometry"', fixed = TRUE)
+
+  # nomes apenas parecidos seguem aceitos e chegam intactos ao output. O mesmo
+  # vale para 'h3_09', criada por geocode(h3_res = 9): esta funcao nao cria
+  # colunas H3, entao nao ha conflito
+  p <- points
+  p$cep_original <- "a"
+  p$logradouro_input <- "b"
+  p$h3_09 <- "c"
+  output <- tester(pontos = p)
+  testthat::expect_true(all(output$cep_original == "a"))
+  testthat::expect_true(all(output$logradouro_input == "b"))
+  testthat::expect_true(all(output$h3_09 == "c"))
+  testthat::expect_equal(output$logradouro, tester()$logradouro)
+})
+
+
 test_that("errors with incorrect input", {
 
   # input nao eh sf

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any
 
 import duckdb
 import pyarrow as pa
 
 from .cache import caminho_parquet
+from .constants import RESERVED_COLUMN_NAMES_REVERSO
 from .db import close_geocodebr_db, create_geocodebr_db
 from .download_cnefe import download_cnefe
 from .errors import SemCorrespondenciaError
@@ -32,7 +34,10 @@ def geocode_reverso(
     ----------
     pontos : geopandas.GeoDataFrame
         Tabela de dados com geometria do tipo POINT no sistema de referência
-        SIRGAS 2000 (EPSG 4674).
+        SIRGAS 2000 (EPSG 4674). A tabela não pode ter colunas com nomes que
+        a função cria no output ou usa internamente: `estado`, `municipio`,
+        `logradouro`, `cep`, `localidade`, `distancia_metros`, `rn` ou
+        `tempidgeocodebr`. Maiúsculas e minúsculas não fazem diferença.
     dist_max : int, opcional
         Distância máxima aceitável (em metros) entre os pontos de input e o
         endereço encontrado. Por padrão, é 1000 metros. Valores aceitos entre
@@ -61,6 +66,7 @@ def geocode_reverso(
         endereço, a função interrompe com erro.
     """
     _validate_pontos(pontos)
+    _assert_no_reserved_columns_reverso(pontos)
     if not isinstance(dist_max, (int, float)) or dist_max < 500 or dist_max > 100000:
         raise ValueError("dist_max deve estar entre 500 e 100000 metros.")
     if n_cores is not None and (not isinstance(n_cores, int) or n_cores < 1):
@@ -101,12 +107,17 @@ def geocode_reverso(
 
         bbox = _validate_points_bbox(con)
 
-        margin = float(dist_max) / 111_320 + 0.05
+        # raio de busca em graus, com folga: nenhum grau de latitude vale menos
+        # que 110500 m, e o de longitude encolhe com o cosseno da latitude. Serve
+        # para achar os candidatos e para recortar o CNEFE a um retangulo em volta
+        # de todos os pontos. O filtro exato, em metros, vem depois.
+        lat_max = max(abs(bbox[1]), abs(bbox[3])) + float(dist_max) / 110_500
+        raio_graus = float(dist_max) / (110_500 * math.cos(math.radians(lat_max)))
         xmin, ymin, xmax, ymax = (
-            bbox[0] - margin,
-            bbox[1] - margin,
-            bbox[2] + margin,
-            bbox[3] + margin,
+            bbox[0] - raio_graus,
+            bbox[1] - raio_graus,
+            bbox[2] + raio_graus,
+            bbox[3] + raio_graus,
         )
 
         path_to_parquet = caminho_parquet(
@@ -116,29 +127,25 @@ def geocode_reverso(
         con.execute(
             f"""
             CREATE OR REPLACE TEMP TABLE cnefe_tb AS
-            SELECT
-              estado, municipio, logradouro, cep, localidade,
-              ST_Transform(
-                ST_Point(CAST(lon AS DOUBLE), CAST(lat AS DOUBLE)),
-                'EPSG:4674',
-                'EPSG:31983',
-                always_xy := true
-              ) AS cnefe_geom_utm
-            FROM read_parquet('{path_to_parquet}')
-            WHERE lon BETWEEN {xmin} AND {xmax}
-              AND lat BETWEEN {ymin} AND {ymax}
+            SELECT *, ST_Point(lon, lat) AS geom, {_metros_por_grau("lat")}
+            FROM (
+              SELECT estado, municipio, logradouro, cep, localidade,
+                     lon::DOUBLE AS lon, lat::DOUBLE AS lat
+              FROM read_parquet('{path_to_parquet}')
+              WHERE lon BETWEEN {xmin} AND {xmax}
+                AND lat BETWEEN {ymin} AND {ymax}
+            )
             """
         )
         con.execute(
-            """
-            CREATE OR REPLACE TEMP TABLE pontos_utm AS
-            SELECT *,
-              ST_Transform(
-                ST_Point(_geocodebr_lon, _geocodebr_lat),
-                'EPSG:4674',
-                'EPSG:31983',
-                always_xy := true
-              ) AS ponto_geom_utm
+            f"""
+            CREATE OR REPLACE TEMP TABLE pontos_tb AS
+            SELECT
+              tempidgeocodebr,
+              _geocodebr_lon AS lon,
+              _geocodebr_lat AS lat,
+              ST_Point(_geocodebr_lon, _geocodebr_lat) AS geom,
+              {_metros_por_grau("_geocodebr_lat")}
             FROM pontos_db
             """
         )
@@ -149,32 +156,43 @@ def geocode_reverso(
             if col not in {"_geocodebr_lon", "_geocodebr_lat", "tempidgeocodebr"}
         ]
         select_original = ", ".join(f"p.{quote_ident(col)}" for col in original_columns)
-        address_select = _address_select_clause(set(original_columns))
         leading_comma = ", " if select_original else ""
 
+        # MIN() sobre o par (distancia, linha do CNEFE) devolve o endereco mais
+        # proximo e, em caso de empate, sempre o que vem primeiro no CNEFE. E mais
+        # rapido que ROW_NUMBER() quando ha muitos enderecos por ponto
         con.execute(
             f"""
             CREATE OR REPLACE TEMP TABLE geocodebr_reverse_result AS
-            WITH ranked AS (
+            WITH candidatos AS (
               SELECT
-                {select_original}{leading_comma}
-                {address_select},
-                p._geocodebr_lon,
-                p._geocodebr_lat,
-                ST_Distance(p.ponto_geom_utm, c.cnefe_geom_utm) AS distancia_metros,
-                ROW_NUMBER() OVER (
-                  PARTITION BY p.tempidgeocodebr
-                  ORDER BY distancia_metros
-                ) AS rn,
-                p.tempidgeocodebr
-              FROM pontos_utm p
+                p.tempidgeocodebr,
+                c.rowid AS linha,
+                (p.lon - c.lon) * (p.m_lon + c.m_lon) / 2 AS dx,
+                (p.lat - c.lat) * (p.m_lat + c.m_lat) / 2 AS dy,
+                sqrt(dx * dx + dy * dy) AS distancia
+              FROM pontos_tb p
               JOIN cnefe_tb c
-                ON ST_DWithin(p.ponto_geom_utm, c.cnefe_geom_utm, {float(dist_max)})
+                ON ST_DWithin(p.geom, c.geom, {raio_graus})
+            ),
+            mais_proximo AS (
+              SELECT
+                tempidgeocodebr,
+                MIN({{'distancia': distancia, 'linha': linha}}) AS m
+              FROM candidatos
+              WHERE distancia <= {float(dist_max)}
+              GROUP BY tempidgeocodebr
             )
-            SELECT * EXCLUDE (rn, tempidgeocodebr)
-            FROM ranked
-            WHERE rn = 1
-            ORDER BY tempidgeocodebr
+            SELECT
+              {select_original}{leading_comma}
+              c.estado, c.municipio, c.logradouro, c.cep, c.localidade,
+              p._geocodebr_lon,
+              p._geocodebr_lat,
+              mp.m.distancia AS distancia_metros
+            FROM mais_proximo mp
+            JOIN cnefe_tb c ON c.rowid = mp.m.linha
+            JOIN pontos_db p ON p.tempidgeocodebr = mp.tempidgeocodebr
+            ORDER BY mp.tempidgeocodebr
             """
         )
         n_rows = con.execute("SELECT COUNT(*) FROM geocodebr_reverse_result").fetchone()[0]
@@ -184,6 +202,25 @@ def geocode_reverso(
         return table_coords_to_geodataframe(table, "_geocodebr_lon", "_geocodebr_lat")
     finally:
         close_geocodebr_db(con)
+
+
+def _metros_por_grau(lat: str) -> str:
+    """Metros por grau de longitude e de latitude, na latitude da coluna `lat`.
+
+    A distancia e medida na superficie da Terra (elipsoide GRS80, o do SIRGAS
+    2000), e nao num mapa plano. Uma projecao UTM so e precisa perto do seu
+    meridiano central: com a zona 23S no pais inteiro, as distancias saiam ate
+    13% maiores no oeste do Acre, e o raio de busca ficava menor que `dist_max`.
+    A distancia entre dois pontos usa a media dos metros por grau dos dois.
+
+    Nao trocar por ST_Distance_Spheroid(): ela acha os mesmos enderecos (com SET
+    geometry_always_xy = true), mas deixa a busca ate 5 vezes mais lenta.
+    """
+    w = f"(1 - 0.0066943800229 * pow(sin(radians({lat})), 2))"
+    return (
+        f"radians(6378137.0) * cos(radians({lat})) / sqrt({w}) AS m_lon, "
+        f"radians(6335439.3270839) / pow({w}, 1.5) AS m_lat"
+    )
 
 
 def _validate_pontos(pontos: Any) -> None:
@@ -200,6 +237,26 @@ def _validate_pontos(pontos: Any) -> None:
         raise ValueError(
             "Dados de input precisam estar com sistema de coordenadas "
             "geograficas SIRGAS 2000, EPSG 4674."
+        )
+
+
+def _assert_no_reserved_columns_reverso(pontos: Any) -> None:
+    # a comparacao ignora maiusculas e minusculas porque o DuckDB trata 'CEP' e
+    # 'cep' como a mesma coluna. 'geometry' so e conflito quando e uma coluna
+    # comum: a geometria do output tem esse nome e a substituiria em silencio
+    geometry_name = pontos.geometry.name
+    reserved_cols = [
+        col
+        for col in map(str, pontos.columns)
+        if col.lower() in RESERVED_COLUMN_NAMES_REVERSO
+        or (col == "geometry" and geometry_name != "geometry")
+    ]
+    if reserved_cols:
+        raise ValueError(
+            "O input tem colunas com nomes reservados. A função "
+            "geocode_reverso() cria ou usa internamente colunas com estes "
+            "nomes, e por isso eles não podem estar no input. "
+            f"Renomeie ou remova de `pontos`: {reserved_cols}"
         )
 
 
@@ -243,11 +300,3 @@ def _validate_points_bbox(
         raise ValueError("Coordenadas de input localizadas fora do bounding box do Brasil.")
     
     return xmin, ymin, xmax, ymax
-
-
-def _address_select_clause(original_columns: set[str]) -> str:
-    parts = []
-    for col in ["estado", "municipio", "logradouro", "cep", "localidade"]:
-        out_col = col if col not in original_columns else f"{col}_encontrado"
-        parts.append(f"c.{col} AS {out_col}")
-    return ", ".join(parts)

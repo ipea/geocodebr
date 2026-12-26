@@ -364,8 +364,7 @@ def test_geocode_reverso_matches_r(repo_root, r_lib, parity_cache, tmp_path, dis
             if py_vals != r_vals:
                 diffs.extend(_cell_diffs(col, py_vals, r_vals))
 
-        # a geometria do R passa por roundtrip 4674 -> 31983 -> 4674, com erro
-        # de ponto flutuante na casa de 1e-14 graus; comparar com tolerancia
+        # a geometria do output e o proprio ponto de input nos dois pacotes
         for col in ("lon_geom", "lat_geom"):
             py_vals = [py_rows[i][col] for i in sorted(py_rows)]
             r_vals = [r_rows[i][col] for i in sorted(r_rows)]
@@ -590,7 +589,21 @@ def _run_r_geocode_reverso(
         r"""
         # mesmos 10 pontos usados no teste R (tests/testthat/test-geocode_reverso.R)
         pontos <- readRDS(system.file("extdata/pontos.rds", package = "geocodebr"))
-        pontos <- pontos[1:10, ]
+        pontos <- pontos[1:10, "id"]
+
+        # mais 4 pontos em que o R e o Python ja divergiram: dois junto a limites
+        # municipais (BA e CE), um com o unico endereco a 995 m (MG) e um em Rio
+        # Branco (AC), a 980 m, onde a zona UTM 23S aumentava a distancia em 8%
+        dificeis <- sf::st_as_sf(
+          data.frame(
+            id = max(pontos$id) + 1:4,
+            lon = c(-39.76564184, -41.253238364, -42.578866, -67.69935991),
+            lat = c(-11.59347856, -3.184648907, -21.119082, -10.085550363)
+          ),
+          coords = c("lon", "lat"),
+          crs = 4674
+        )
+        pontos <- rbind(pontos, dificeis)
 
         # input achatado em lon/lat para reproduzir o input do lado Python
         # (pontos.rds so pode ser lido pelo R)

@@ -227,6 +227,19 @@ test_that("errors with incorrect input", {
   expect_error(tester(padronizar_enderecos = 50))
   expect_error(tester(padronizar_enderecos = Inf))
 
+  # nomes iniciados em 'h3_' sao reservados: com h3_res = 9, uma coluna 'h3_09'
+  # do input era sobrescrita em silencio, so nas linhas com coordenada
+  for (coluna in c('h3_09', 'h3_10', 'H3_09')) {
+    entrada <- input_df
+    entrada[[coluna]] <- "a"
+    expect_error(
+      tester(enderecos = entrada, h3_res = 9),
+      regexp = paste0('"', coluna, '"'),
+      fixed = TRUE,
+      info = coluna
+    )
+  }
+
   expect_error(tester(h3_res = "a"))
   expect_error(tester(h3_res = 50))
   expect_error(tester(h3_res = Inf))

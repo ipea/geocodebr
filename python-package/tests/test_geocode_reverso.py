@@ -67,6 +67,74 @@ def test_geocode_reverso_requires_epsg_4674():
         geocode_reverso(pontos, verboso=False)
 
 
+@pytest.mark.parametrize(
+    "coluna",
+    [
+        "estado", "municipio", "logradouro", "cep", "localidade",
+        "distancia_metros", "rn", "tempidgeocodebr",
+        # o DuckDB ignora maiusculas e minusculas em nomes de coluna
+        "Cep", "LOGRADOURO", "RN",
+    ],
+)
+def test_geocode_reverso_rejects_reserved_columns(coluna):
+    pontos = gpd.GeoDataFrame(
+        {"id": [1], coluna: ["a"], "cep_original": ["a"]},
+        geometry=gpd.points_from_xy([-47.9], [-15.8]),
+        crs="EPSG:4674",
+    )
+    with pytest.raises(ValueError, match="nomes reservados") as erro:
+        geocode_reverso(pontos, verboso=False)
+    # a mensagem lista a coluna em conflito, e so ela
+    assert f"['{coluna}']" in str(erro.value)
+
+
+def test_geocode_reverso_rejects_plain_geometry_column():
+    # coluna comum chamada "geometry", quando a de geometria tem outro nome
+    pontos = gpd.GeoDataFrame(
+        {"id": [1]}, geometry=gpd.points_from_xy([-47.9], [-15.8]), crs="EPSG:4674"
+    ).rename_geometry("geom")
+    pontos["geometry"] = ["a"]
+    with pytest.raises(ValueError, match="nomes reservados") as erro:
+        geocode_reverso(pontos, verboso=False)
+    assert "['geometry']" in str(erro.value)
+
+
+def test_geocode_reverso_keeps_similar_column_names(cnefe_cache):
+    # nomes apenas parecidos com os reservados seguem aceitos, assim como
+    # "h3_09": esta funcao nao cria colunas H3, entao nao ha conflito
+    cnefe_cache(
+        pa.table(
+            {
+                "estado": ["DF"],
+                "municipio": ["BRASILIA"],
+                "logradouro": ["AVENIDA PROXIMA"],
+                "cep": ["70000000"],
+                "localidade": ["CENTRO"],
+                "lon": [-47.9000],
+                "lat": [-15.8000],
+            }
+        ),
+        "municipio_logradouro_cep_localidade",
+    )
+    pontos = gpd.GeoDataFrame(
+        {"cep_original": ["a"], "logradouro_input": ["b"], "h3_09": ["c"]},
+        geometry=gpd.points_from_xy([-47.9001], [-15.8001]),
+        crs="EPSG:4674",
+    )
+
+    out = geocode_reverso(pontos, dist_max=1000, verboso=False)
+
+    assert list(out.columns) == [
+        "cep_original", "logradouro_input", "h3_09",
+        "estado", "municipio", "logradouro", "cep", "localidade",
+        "distancia_metros", "geometry",
+    ]
+    assert out["cep_original"].tolist() == ["a"]
+    assert out["logradouro_input"].tolist() == ["b"]
+    assert out["h3_09"].tolist() == ["c"]
+    assert out["logradouro"].tolist() == ["AVENIDA PROXIMA"]
+
+
 def test_geocode_reverso_rejects_dist_max_out_of_range():
     pontos = gpd.GeoDataFrame(
         {"id": [1]},

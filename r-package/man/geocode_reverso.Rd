@@ -14,7 +14,12 @@ geocode_reverso(
 }
 \arguments{
 \item{pontos}{Uma tabela de dados com classe espacial \verb{sf data frame} no
-sistema de coordenadas geográficas SIRGAS 2000, EPSG 4674.}
+sistema de coordenadas geográficas SIRGAS 2000, EPSG 4674. A tabela não
+pode ter colunas com nomes que a função cria no output ou usa
+internamente: \code{estado}, \code{municipio}, \code{logradouro}, \code{cep},
+\code{localidade}, \code{distancia_metros}, \code{rn} ou \code{tempidgeocodebr}.
+Maiúsculas e minúsculas não fazem diferença. Uma coluna \code{geometry}
+só é aceita se for a coluna de geometria da tabela.}
 
 \item{dist_max}{Integer. Distancia máxima aceitável (em metros) entre os
 pontos de input e o endereço Por padrão, a distância é de 1000 metros.}

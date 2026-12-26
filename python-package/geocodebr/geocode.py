@@ -215,8 +215,8 @@ def geocode(
         input_columns = df_input.columns
 
         check_clean_colnames(input_columns)
-        # guarda de nomes reservados: so no geocode() -- o geocode_reverso()
-        # exige lat/lon no input e nao pode ser rejeitado por elas
+        # guarda de nomes reservados: esta lista vale so para o geocode() -- o
+        # geocode_reverso() tem a sua (RESERVED_COLUMN_NAMES_REVERSO)
         assert_no_reserved_columns(input_columns)
 
         # Fix eventual missing fields in input data

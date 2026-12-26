@@ -140,6 +140,17 @@ def test_geocode_rejects_reserved_columns(cache_tmp):
         geocode(addresses, fields, verboso=False)
 
 
+@pytest.mark.parametrize("coluna", ["h3_09", "h3_10", "H3_09"])
+def test_geocode_rejects_h3_columns(cache_tmp, coluna):
+    """Nomes iniciados em 'h3_' colidem com as colunas criadas por h3_res."""
+    addresses = pa.table({"uf": ["DF"], "cidade": ["Brasilia"], coluna: ["a"]})
+    fields = definir_campos(estado="uf", municipio="cidade")
+
+    with pytest.raises(ValueError, match="Reserved column names") as erro:
+        geocode(addresses, fields, h3_res=9, verboso=False)
+    assert f"['{coluna}']" in str(erro.value)
+
+
 # --------------------------------------------------------------------------- #
 # Teste 4 - Etapa B (item 4): rua-data empatada a <1km -> media ponderada
 # --------------------------------------------------------------------------- #

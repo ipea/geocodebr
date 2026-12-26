@@ -31,6 +31,46 @@ ou Positron, ela continua rodando num processo separado dentro do callr, o que e
 a perda progressiva de desempenho do DuckDB em chamadas sucessivas.
 - As vinhetas do pacote foram reorganizadas e passam a ser construídas com Quarto,
 com novas vinhetas sobre `busca_por_cep()` e sobre o cache de dados.
+- A função `geocode_reverso()` ficou mais rápida, principalmente com muitos pontos
+numa mesma cidade. Num servidor com 16 núcleos, 100 mil pontos em São Paulo passam
+de 80 para 7,5 segundos, e 100 mil pontos espalhados pelo país, de 10,6 para 2
+segundos. A busca agora é a mesma do pacote Python.
+- A função `geocode_reverso()` passa a aceitar tabelas com qualquer nome de coluna
+de geometria (e.g. `geom`, comum em arquivos GeoPackage) e colunas com espaços ou
+palavras reservadas de SQL no nome (e.g. `order`). No output, a coluna de geometria
+continua se chamando `geometry`. Colunas do tipo `factor` também são preservadas.
+
+## Correção de bugs (Bug fixes)
+
+- A função `geocode_reverso()` agora encontra o endereço mais próximo mesmo quando
+ele fica do outro lado de um limite municipal. Antes, a busca só olhava os
+municípios cujo retângulo envolvente continha algum ponto do input: um ponto perto
+do limite podia receber um endereço mais distante ou sumir do output, e o
+resultado dependia dos outros pontos enviados na mesma chamada. Também perdia
+alguns endereços a uma distância entre 99,5% e 100% de `dist_max`.
+- A função `geocode_reverso()` agora mede a distância na superfície da Terra, e não
+mais num mapa plano com uma única zona UTM (23S) para o país inteiro. Antes, a coluna
+`distancia_metros` saía em geral maior do que a distância real: cerca de 0,2% na
+maioria dos pontos, 5% no oeste da Amazônia e até 13% no extremo oeste do Acre. Por
+isso, alguns pontos com endereço dentro de `dist_max` sumiam do output. O endereço
+encontrado continua o mesmo, mas o valor de `distancia_metros` muda um pouco em quase
+todos os pontos. Quando dois endereços estão exatamente à mesma distância, a função
+agora devolve sempre o mesmo.
+- A função `geocode_reverso()` agora para com a mensagem "Nenhum endereço próximo
+foi encontrado" quando nenhum ponto tem endereço dentro de `dist_max`. Antes,
+parava com um erro que não explicava o problema.
+- A função `geocode_reverso()` agora para com uma mensagem clara quando o input
+tem colunas com nomes que ela cria no output ou usa internamente (`estado`,
+`municipio`, `logradouro`, `cep`, `localidade`, `distancia_metros`, `rn` ou
+`tempidgeocodebr`, sem diferenciar maiúsculas de minúsculas). Antes, uma coluna
+`logradouro` no input, por exemplo, fazia a função descartar em silêncio o
+logradouro encontrado e devolver o do próprio usuário, e uma coluna `rn` podia
+duplicar ou eliminar pontos. Basta renomear ou remover essas colunas antes de
+chamar a função.
+- A função `geocode()` agora para com erro quando o input tem colunas com nomes que
+começam com `h3_`. Antes, uma coluna `h3_09` no input era sobrescrita sem aviso
+quando se usava `h3_res = 9`, e só nas linhas com coordenada encontrada, o que
+misturava valores antigos e novos na mesma coluna.
 
 
 # geocodebr v0.7.0

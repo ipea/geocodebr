@@ -19,3 +19,10 @@ RESERVED_COLUMN_NAMES = [
     "contagem_cnefe", "empate", "cod_setor"
 ]
 
+# colunas que o geocode_reverso() cria no output ou usa como chave interna
+# (mesma lista do pacote R, em geocode_reverso.R)
+RESERVED_COLUMN_NAMES_REVERSO = [
+    "estado", "municipio", "logradouro", "cep", "localidade",
+    "distancia_metros", "rn", "tempidgeocodebr"
+]
+

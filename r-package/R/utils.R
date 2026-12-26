@@ -819,6 +819,8 @@ check_clean_colnames <- function(df) {  # nocov start
   # como chave interna. Se ja existirem no input, o merge final produziria
   # colunas duplicadas/ambiguas (e.g. duas colunas 'lat') e o pos-processamento
   # (H3, sf) leria a coluna errada em silencio -- melhor abortar cedo.
+  # Nomes iniciados em 'h3_' tambem sao reservados: com h3_res = 9, uma coluna
+  # 'h3_09' do input era sobrescrita, e so nas linhas com coordenada encontrada.
   reserved <- c(
     'tempidgeocodebr', 'lat', 'lon', 'precisao', 'tipo_resultado',
     'desvio_metros', 'endereco_encontrado', 'logradouro_encontrado',
@@ -826,7 +828,9 @@ check_clean_colnames <- function(df) {  # nocov start
     'municipio_encontrado', 'estado_encontrado', 'similaridade_logradouro',
     'contagem_cnefe', 'empate', 'cod_setor'
   )
-  reserved_cols <- cols[cols %in% reserved]
+  reserved_cols <- cols[
+    cols %in% reserved | grepl('^h3_', cols, ignore.case = TRUE)
+  ]
 
   if (length(reserved_cols) > 0) {
     cli::cli_abort(c(
