@@ -332,7 +332,7 @@ def geocode(
         )
         add_h3_columns(con, "geocodebr_result", h3_values)
         ## message_as_arrow(verboso)
-        result = con.execute("SELECT * FROM geocodebr_result").to_arrow_table()
+        result = con.sql("SELECT * FROM geocodebr_result").to_arrow_table()
 
         if resultado_gpd:
             return arrow_to_geodataframe(result)

@@ -157,7 +157,7 @@ python -m geocodebr._heap_patch         # Windows: gera python-geocodebr-sh.exe 
 ```
 
 Não há `R CMD check` equivalente: o portão do Python é `pytest` unitário verde na matriz de CI
-(`python-check.yaml`: Ubuntu/macOS/Windows × Python 3.10–3.14) **e** `pytest -m r_parity` verde
+(`python-check.yaml`: Ubuntu/macOS/Windows × Python 3.11–3.14) **e** `pytest -m r_parity` verde
 (`python-parity.yaml`). Publicação no PyPI via `python-publish-pypi.yaml` (ainda não usada).
 
 ---
@@ -188,7 +188,7 @@ um config por repositório — mas os três hooks operam sobre os arquivos de `r
 | Docs roxygen | Toda função exportada: `@param` (todos os args), `@return`, `@examples` executável |
 | Matriz de CI | Windows, macOS e Ubuntu (devel/release/oldrel) verdes — `.github/workflows/check.yaml` |
 | **Paridade R ↔ Python** | `pytest -m r_parity` verde (`python-parity.yaml`) sempre que `r-package/R/**` ou `python-package/geocodebr/**` mudar |
-| Python: `pytest -m "not r_parity"` | Todos passando na matriz `python-check.yaml` (3 SOs × Python 3.10–3.14) |
+| Python: `pytest -m "not r_parity"` | Todos passando na matriz `python-check.yaml` (3 SOs × Python 3.11–3.14) |
 | Python: docstrings | Toda função pública com docstring em pt-BR cobrindo todos os argumentos e o retorno |
 
 Padrão completo: `r-package-conventions.md` (regra global, path-scoped para `R/**/*.R`, `tests/**/*.R`,

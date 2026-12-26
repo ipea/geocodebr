@@ -4,6 +4,8 @@
 
 ### Alterado
 
+- O pacote agora requer `duckdb` 2.0.1 ou superior e, por consequência, Python
+  3.11 ou superior: o DuckDB 2.x não tem versão para o Python 3.10.
 - `geocode()`: nova ordem das etapas com número, a mesma do pacote R. As buscas
   por número exato com CEP ou bairro (`dn02`, `dn03` e, com logradouro por
   similaridade, `pn02`, `pn03`) passam a rodar antes de qualquer interpolação de

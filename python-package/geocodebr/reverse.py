@@ -195,10 +195,9 @@ def geocode_reverso(
             ORDER BY mp.tempidgeocodebr
             """
         )
-        n_rows = con.execute("SELECT COUNT(*) FROM geocodebr_reverse_result").fetchone()[0]
-        if n_rows == 0:
+        table = con.sql("SELECT * FROM geocodebr_reverse_result").to_arrow_table()
+        if table.num_rows == 0:
             raise SemCorrespondenciaError("Nenhum endereco proximo foi encontrado.")
-        table = con.execute("SELECT * FROM geocodebr_reverse_result").to_arrow_table()
         return table_coords_to_geodataframe(table, "_geocodebr_lon", "_geocodebr_lat")
     finally:
         close_geocodebr_db(con)
