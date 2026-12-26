@@ -45,6 +45,20 @@
   valor de `distancia_metros` muda um pouco em quase todos os pontos. Quando dois
   endereços estão exatamente à mesma distância, a função agora devolve sempre o
   mesmo.
+- `geocode_reverso()`: a função agora emite um aviso com o número de pontos que
+  ficaram fora do output, por não terem coordenadas ou por não terem nenhum
+  endereço dentro de `dist_max`, como no pacote R. Antes, esses pontos sumiam do
+  output sem aviso. Quando nenhum ponto tem endereço dentro de `dist_max`, a
+  função devolve uma tabela vazia, com esse mesmo aviso, em vez de parar com
+  `SemCorrespondenciaError`.
+
+### Corrigido
+
+- `geocode_reverso()`: um input com alguma geometria ausente (`None`) não é mais
+  recusado: os outros pontos são processados normalmente. Se nenhum ponto do
+  input tem coordenadas, a função agora para com uma mensagem clara. Antes,
+  parava com um `TypeError` que não explicava o problema
+  ([issue #133](https://github.com/ipea/geocodebr/issues/133)).
 
 ## [0.2.0] - 2026-10-01
 

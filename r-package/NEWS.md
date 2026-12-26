@@ -39,6 +39,11 @@ segundos. A busca agora é a mesma do pacote Python.
 de geometria (e.g. `geom`, comum em arquivos GeoPackage) e colunas com espaços ou
 palavras reservadas de SQL no nome (e.g. `order`). No output, a coluna de geometria
 continua se chamando `geometry`. Colunas do tipo `factor` também são preservadas.
+- A função `geocode_reverso()` agora mostra um aviso com o número de pontos que
+ficaram fora do output, por não terem coordenadas ou por não terem nenhum endereço
+dentro de `dist_max`. Antes, esses pontos sumiam do output sem aviso. Quando nenhum
+ponto tem endereço dentro de `dist_max`, a função devolve uma tabela vazia, com esse
+mesmo aviso. Antes, parava com um erro que não explicava o problema.
 
 ## Correção de bugs (Bug fixes)
 
@@ -56,9 +61,12 @@ isso, alguns pontos com endereço dentro de `dist_max` sumiam do output. O ender
 encontrado continua o mesmo, mas o valor de `distancia_metros` muda um pouco em quase
 todos os pontos. Quando dois endereços estão exatamente à mesma distância, a função
 agora devolve sempre o mesmo.
-- A função `geocode_reverso()` agora para com a mensagem "Nenhum endereço próximo
-foi encontrado" quando nenhum ponto tem endereço dentro de `dist_max`. Antes,
-parava com um erro que não explicava o problema.
+- A função `geocode_reverso()` não para mais com o erro "missing value where
+TRUE/FALSE needed", que podia aparecer quando o input tinha pontos sem coordenadas
+(geometria vazia) ou tinha sido montado com `data.table::rbindlist()`. Se nenhum
+ponto do input tem coordenadas, ou se o input não tem sistema de coordenadas (CRS),
+a mensagem de erro agora diz qual é o problema.
+[Encerra issue #133](https://github.com/ipea/geocodebr/issues/133).
 - A função `geocode_reverso()` agora para com uma mensagem clara quando o input
 tem colunas com nomes que ela cria no output ou usa internamente (`estado`,
 `municipio`, `logradouro`, `cep`, `localidade`, `distancia_metros`, `rn` ou

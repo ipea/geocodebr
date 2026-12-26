@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from typing import TYPE_CHECKING, Any
 
 import duckdb
@@ -10,7 +11,6 @@ from .cache import caminho_parquet
 from .constants import RESERVED_COLUMN_NAMES_REVERSO
 from .db import close_geocodebr_db, create_geocodebr_db
 from .download_cnefe import download_cnefe
-from .errors import SemCorrespondenciaError
 from .geo import table_coords_to_geodataframe
 from .utils import check_clean_colnames, quote_ident, db_table_columns
 
@@ -61,9 +61,11 @@ def geocode_reverso(
         O próprio `GeoDataFrame` de input acrescido das colunas do endereço
         encontrado e da coluna `distancia_metros`, que indica a distância
         entre o ponto de input e o endereço mais próximo. A geometria do
-        output é o próprio ponto de input. Pontos sem nenhum endereço dentro
-        de `dist_max` são descartados do output; se nenhum ponto encontrar
-        endereço, a função interrompe com erro.
+        output é o próprio ponto de input. Pontos sem coordenadas (geometria
+        vazia ou ausente) e pontos sem nenhum endereço dentro de `dist_max`
+        ficam fora do output, e a função emite um aviso com o número de pontos
+        em cada caso. Se nenhum ponto encontrar endereço, o output é uma tabela
+        vazia, com as mesmas colunas.
     """
     _validate_pontos(pontos)
     _assert_no_reserved_columns_reverso(pontos)
@@ -71,6 +73,11 @@ def geocode_reverso(
         raise ValueError("dist_max deve estar entre 500 e 100000 metros.")
     if n_cores is not None and (not isinstance(n_cores, int) or n_cores < 1):
         raise ValueError("n_cores deve ser um inteiro positivo ou None.")
+
+    n_input = len(pontos)
+    pontos = pontos[pontos.geometry.x.notna() & pontos.geometry.y.notna()]
+    if len(pontos) == 0:
+        raise ValueError("Nenhum ponto do input tem coordenadas válidas.")
 
     cnefe_dir = download_cnefe(
         "municipio_logradouro_cep_localidade",
@@ -196,8 +203,23 @@ def geocode_reverso(
             """
         )
         table = con.sql("SELECT * FROM geocodebr_reverse_result").to_arrow_table()
-        if table.num_rows == 0:
-            raise SemCorrespondenciaError("Nenhum endereco proximo foi encontrado.")
+
+        # avisa quantos pontos ficaram fora do output, e por que
+        n_sem_coords = n_input - len(pontos)
+        if n_sem_coords > 0:
+            warnings.warn(
+                f"{_pontos_fora_do_output(n_sem_coords)}: sem coordenadas.",
+                stacklevel=2,
+            )
+        n_sem_endereco = len(pontos) - table.num_rows
+        if n_sem_endereco > 0:
+            warnings.warn(
+                f"{_pontos_fora_do_output(n_sem_endereco)}: nenhum endereço num "
+                f"raio de {dist_max:.10g} metros. Para ampliar a busca, aumente "
+                "`dist_max`.",
+                stacklevel=2,
+            )
+
         return table_coords_to_geodataframe(table, "_geocodebr_lon", "_geocodebr_lat")
     finally:
         close_geocodebr_db(con)
@@ -222,12 +244,17 @@ def _metros_por_grau(lat: str) -> str:
     )
 
 
+def _pontos_fora_do_output(n: int) -> str:
+    return f"{n} {'ponto ficou' if n == 1 else 'pontos ficaram'} fora do output"
+
+
 def _validate_pontos(pontos: Any) -> None:
     if not _looks_like_geodataframe(pontos):
         raise ValueError(
             "pontos deve ser um GeoDataFrame com geometria do tipo POINT."
         )
-    if any(gt != "Point" for gt in pontos.geom_type):
+    # geometria ausente (None) conta como ponto sem coordenadas, como no pacote R
+    if any(gt != "Point" for gt in pontos.geom_type.dropna()):
         raise ValueError(
             "pontos deve ser um GeoDataFrame com geometria do tipo POINT."
         )

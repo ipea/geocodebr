@@ -21,7 +21,11 @@
 #' @return Retorna o `sf data.frame` de input adicionado das colunas do endereço
 #'         encontrado. O output inclui uma coluna "distancia_metros" que indica
 #'         a distância entre o ponto de input e o endereço mais próximo
-#'         encontrado.
+#'         encontrado. Pontos sem coordenadas (geometria vazia) e pontos sem
+#'         nenhum endereço dentro de `dist_max` ficam fora do output, e a função
+#'         mostra um aviso com o número de pontos em cada caso. Se nenhum ponto
+#'         encontrar endereço, o output é uma tabela vazia, com as mesmas
+#'         colunas.
 #'
 #' @examplesIf identical(tolower(Sys.getenv("NOT_CRAN")), "true")
 #' library(geocodebr)
@@ -36,7 +40,7 @@
 #' # geocode reverso
 #' df_enderecos <- geocodebr::geocode_reverso(
 #'   pontos = pontos,
-#'   dist_max = 800,
+#'   dist_max = 5000,
 #'   verboso = TRUE
 #'   )
 #'
@@ -57,15 +61,17 @@ geocode_reverso <- function(
   checkmate::assert_logical(verboso)
   checkmate::assert_logical(cache)
 
-  # check if geometry type is POINT
-  if (any(sf::st_geometry_type(pontos) != 'POINT')) {
+  # check if geometry type is POINT. Uma geometria ausente (NULL) tem tipo NA e
+  # conta como ponto sem coordenadas
+  if (any(sf::st_geometry_type(pontos) != 'POINT', na.rm = TRUE)) {
     cli::cli_abort(
       "Input precisa ser um sf data frame com geometria do tipo POINT."
     )
   }
 
+  # o epsg eh NA quando o input nao tem CRS
   epsg <- sf::st_crs(pontos)$epsg
-  if (epsg != 4674) {
+  if (!isTRUE(epsg == 4674)) {
     cli::cli_abort(
       "Dados de input precisam estar com sistema de coordenadas geogr\u00e1ficas SIRGAS 2000, EPSG 4674."
     )
@@ -98,8 +104,31 @@ geocode_reverso <- function(
     ))
   }
 
+  # longitude e latitude de cada ponto (uma coluna por ponto), lidas direto da
+  # geometria. As funcoes do sf nao servem aqui:
+  # - st_bbox() devolve o bbox guardado no objeto, que fica NA ou desatualizado
+  #   depois de data.table::rbindlist()
+  # - st_coordinates() troca as coordenadas entre os pontos quando so alguns deles
+  #   tem altitude
+  # - st_is_empty() nao pega um ponto com so uma das coordenadas
+  coords <- vapply(
+    sf::st_geometry(pontos),
+    function(ponto) as.numeric(ponto)[1:2],
+    numeric(2)
+  )
+  com_coords <- colSums(is.na(coords)) == 0
+
+  if (!any(com_coords)) {
+    cli::cli_abort("Nenhum ponto do input tem coordenadas v\u00e1lidas.")
+  }
+
   # check if input falls within Brazil
-  bbox <- sf::st_bbox(pontos)
+  bbox <- c(
+    xmin = min(coords[1, com_coords]),
+    ymin = min(coords[2, com_coords]),
+    xmax = max(coords[1, com_coords]),
+    ymax = max(coords[2, com_coords])
+  )
 
   bbox_brazil <- data.frame(
     xmin = -73.99044997,
@@ -134,9 +163,8 @@ geocode_reverso <- function(
   )
 
   # rede de seguranca: garante que a conexao seja fechada mesmo se a funcao
-  # falhar no meio do caminho, inclusive quando ela para porque nenhum endereco
-  # proximo foi encontrado. O dbDisconnect() explicito mais abaixo continua sendo
-  # o fechamento normal, e o teste dbIsValid() evita o aviso
+  # falhar no meio do caminho. O dbDisconnect() explicito mais abaixo continua
+  # sendo o fechamento normal, e o teste dbIsValid() evita o aviso
   # "Connection already closed" quando a funcao termina sem erro
   on.exit(if (DBI::dbIsValid(conn)) duckdb::dbDisconnect(conn), add = TRUE)
 
@@ -151,11 +179,10 @@ geocode_reverso <- function(
   input_df$tempidgeocodebr <- seq_len(nrow(input_df))
   duckdb::duckdb_register(conn, "pontos_input", input_df)
 
-  coords <- sf::st_coordinates(pontos)
   coords_df <- data.frame(
-    tempidgeocodebr = input_df$tempidgeocodebr,
-    lon = coords[, "X"],
-    lat = coords[, "Y"]
+    tempidgeocodebr = which(com_coords),
+    lon = coords[1, com_coords],
+    lat = coords[2, com_coords]
   )
   duckdb::duckdb_register(conn, "pontos_coords", coords_df)
 
@@ -250,8 +277,22 @@ geocode_reverso <- function(
 
   duckdb::dbDisconnect(conn)
 
-  if (nrow(output) == 0) {
-    cli::cli_abort("Nenhum endere\u00e7o pr\u00f3ximo foi encontrado.")
+  # avisa quantos pontos ficaram fora do output, e por que
+  n_sem_coords <- sum(!com_coords)
+  if (n_sem_coords > 0) {
+    cli::cli_warn(
+      "{n_sem_coords} ponto{?s} {?ficou/ficaram} fora do output: sem coordenadas."
+    )
+  }
+
+  n_sem_endereco <- sum(com_coords) - nrow(output)
+  if (n_sem_endereco > 0) {
+    raio <- sprintf("%.10g", dist_max)
+    cli::cli_warn(
+      "{n_sem_endereco} ponto{?s} {?ficou/ficaram} fora do output: nenhum
+      endere\u00e7o num raio de {raio} metros. Para ampliar a busca, aumente
+      {.arg dist_max}."
+    )
   }
 
   # output  -------------------------------------------------------

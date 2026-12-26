@@ -29,11 +29,14 @@ tester <- function(pontos = points,
 test_that("expected output", {
 
   # radio de busca de 1 Km
-  testthat::succeed(std_output <- tester())
+  testthat::expect_warning(std_output <- tester(), "^6 pontos ficaram fora")
   testthat::expect_true(nrow(std_output) == 4)
 
   # radio de busca de 5 Km
-  testthat::succeed(std_output_5K <- tester(dist_max = 5000))
+  testthat::expect_warning(
+    std_output_5K <- tester(dist_max = 5000),
+    "^1 ponto ficou fora"
+  )
   testthat::expect_true(nrow(std_output_5K) == 9)
 
   # output in sf format
@@ -60,7 +63,8 @@ dificeis <- sf::st_as_sf(
 
 test_that("endereco mais proximo perto de limite municipal e do limite do raio", {
 
-  output <- tester(pontos = dificeis)
+  # todos os pontos encontram endereco: nenhum aviso
+  testthat::expect_no_warning(output <- tester(pontos = dificeis))
   testthat::expect_equal(output$id, 1:3)
   testthat::expect_equal(output$municipio, c("GAVIAO", "CHAVAL", "MIRAI"))
   testthat::expect_equal(
@@ -109,11 +113,74 @@ test_that("input chega intacto ao output", {
   p <- dificeis
   sf::st_geometry(p) <- "geom"
   testthat::expect_equal(tester(pontos = p), tester(pontos = dificeis))
+})
 
-  # ponto vazio e ponto sem endereco no raio saem do output
+
+# issue #133
+test_that("pontos sem coordenadas saem do output com aviso", {
+
+  sem_coords <- "^1 ponto ficou fora do output: sem coordenadas"
+  esperado <- tester(pontos = dificeis)
+
+  # junta tabelas com data.table::rbindlist(), que guarda no resultado o bbox da
+  # primeira tabela
+  empilha <- function(...) {
+    sf::st_as_sf(as.data.frame(data.table::rbindlist(list(...), fill = TRUE)))
+  }
+
+  # ponto vazio no meio dos outros
   p <- dificeis
   p$geometry[2] <- sf::st_point()
-  testthat::expect_equal(tester(pontos = p)$id, c(1, 3))
+  testthat::expect_warning(output <- tester(pontos = p), sem_coords)
+  testthat::expect_equal(output$id, c(1, 3))
+
+  # bbox NA: a primeira tabela so tem um ponto vazio
+  vazio <- sf::st_sf(id = 4L, geometry = sf::st_sfc(sf::st_point(), crs = 4674))
+  testthat::expect_warning(
+    output <- tester(pontos = empilha(vazio, dificeis)),
+    sem_coords
+  )
+  testthat::expect_equal(output, esperado)
+
+  # bbox desatualizado: o da primeira tabela nao inclui os outros pontos
+  testthat::expect_no_warning(
+    output <- tester(pontos = empilha(dificeis[1, ], dificeis[2:3, ]))
+  )
+  testthat::expect_equal(output, esperado)
+
+  # geometria ausente
+  p <- empilha(dificeis[1, ], data.frame(id = 4L), dificeis[2:3, ])
+  testthat::expect_warning(output <- tester(pontos = p), sem_coords)
+  testthat::expect_equal(output, esperado)
+
+  # ponto com so uma das coordenadas, que sf::st_is_empty() nao pega
+  p <- dificeis
+  p$geometry[[3]][2] <- NA_real_
+  testthat::expect_false(any(sf::st_is_empty(p)))
+  testthat::expect_warning(output <- tester(pontos = p), sem_coords)
+  testthat::expect_equal(output$id, 1:2)
+
+  # nenhum ponto com coordenadas
+  erro <- "Nenhum ponto do input tem coordenadas"
+  testthat::expect_error(tester(pontos = p[3, ]), erro)
+  testthat::expect_error(tester(pontos = vazio), erro)
+  testthat::expect_error(tester(pontos = dificeis[0, ]), erro)
+})
+
+
+test_that("pontos com e sem altitude na mesma tabela", {
+  p <- rbind(
+    sf::st_sf(
+      id = 0L,
+      geometry = sf::st_sfc(sf::st_point(c(-46.579009, -23.554753, 7)), crs = 4674)
+    ),
+    dificeis
+  )
+  testthat::expect_no_warning(output <- tester(pontos = p))
+  testthat::expect_equal(
+    output$municipio,
+    c("SAO PAULO", "GAVIAO", "CHAVAL", "MIRAI")
+  )
 })
 
 
@@ -139,7 +206,11 @@ test_that("distancia medida na superficie da Terra, longe do meridiano -45", {
   output <- tester(pontos = rio_branco, dist_max = 1000)
   testthat::expect_equal(output$municipio, "RIO BRANCO")
   testthat::expect_equal(output$distancia_metros, 980.3156, tolerance = 1e-6)
-  testthat::expect_error(tester(pontos = rio_branco, dist_max = 980))
+  testthat::expect_warning(
+    output <- tester(pontos = rio_branco, dist_max = 980),
+    "raio de 980 metros"
+  )
+  testthat::expect_equal(nrow(output), 0)
 })
 
 
@@ -149,7 +220,17 @@ test_that("nenhum endereco no raio de busca", {
     coords = c("lon", "lat"),
     crs = 4674
   )
-  testthat::expect_error(tester(pontos = mar), regexp = "foi encontrado")
+  mar <- rbind(mar, mar)
+  mar$fator <- factor(c("a", "b"))
+  testthat::expect_warning(
+    output <- tester(pontos = mar),
+    "^2 pontos ficaram fora do output: nenhum"
+  )
+
+  # tabela vazia, com as mesmas colunas e tipos de um resultado normal
+  p <- dificeis[1:2, ]
+  p$fator <- mar$fator
+  testthat::expect_equal(output, tester(pontos = p)[0, ], ignore_attr = "bbox")
 })
 
 
@@ -198,11 +279,12 @@ test_that("input com colunas de nomes reservados", {
   p$cep_original <- "a"
   p$logradouro_input <- "b"
   p$h3_09 <- "c"
-  output <- tester(pontos = p)
+  testthat::expect_warning(output <- tester(pontos = p), "^6 pontos")
   testthat::expect_true(all(output$cep_original == "a"))
   testthat::expect_true(all(output$logradouro_input == "b"))
   testthat::expect_true(all(output$h3_09 == "c"))
-  testthat::expect_equal(output$logradouro, tester()$logradouro)
+  testthat::expect_warning(padrao <- tester(), "^6 pontos")
+  testthat::expect_equal(output$logradouro, padrao$logradouro)
 })
 
 
@@ -216,6 +298,9 @@ test_that("errors with incorrect input", {
 
   # input na projecao espacial errada
   testthat::expect_error(tester(sf::st_transform(points, 4326)))
+
+  # input sem CRS
+  testthat::expect_error(tester(sf::st_set_crs(points, NA)), "EPSG 4674")
 
   # input fora do bbox do Brazil
   p <- sf::st_sfc(sf::st_point(c(53.12682, 25.61657)))

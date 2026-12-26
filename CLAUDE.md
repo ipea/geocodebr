@@ -480,9 +480,14 @@ Apesar do nome sugerir simetria com `geocode()`, é um pipeline **completamente 
 
 **Etapa 1 — validação.** Exige `sf` com geometria **`POINT`** e **EPSG 4674** (aborta com outro CRS em vez
 de reprojetar). `dist_max` é limitado a `[500, 100000]` metros — **não é possível pedir raio menor que
-500 m**. Por fim, testa se a `st_bbox()` do conjunto cai dentro de um bounding box do Brasil hardcoded
-(`R/geocode_reverso.R:78-83`); como o teste é sobre a bbox **agregada**, um único ponto fora do país
-derruba a chamada inteira.
+500 m**. A longitude e a latitude de cada ponto são lidas uma única vez, direto da geometria, e delas saem o
+teste do Brasil, o retângulo da Etapa 3, a busca e a contagem dos pontos sem coordenadas. **Não trocar por
+`st_bbox()`, `st_coordinates()` ou `st_is_empty()`**: a primeira devolve o bbox guardado no objeto (`NA` ou
+desatualizado depois de `data.table::rbindlist()`, issue #133), a segunda troca coordenadas entre os pontos
+quando só alguns têm altitude, e a terceira não pega um ponto com só uma das coordenadas. Se nenhum ponto tem
+coordenadas, a função para com erro. Por fim, testa se a bbox do conjunto cai dentro de um bounding box do
+Brasil hardcoded; como o teste é sobre a bbox **agregada**, um único ponto fora do país derruba a chamada
+inteira.
 
 **Etapa 2 — dados.** Baixa **uma única tabela**, `municipio_logradouro_cep_localidade` — a **sem número**,
 a mesma usada por `busca_por_cep()`. Mudou na versão de desenvolvimento atual (antes era
@@ -521,9 +526,10 @@ geometria do output é o próprio ponto de input, que não passa pelo DuckDB.
 
 **Etapa 5 — output.** Retorna o `sf` de input acrescido das colunas do endereço encontrado e de
 `distancia_metros`, com a geometria movida para a última coluna. **O join é `INNER`**: pontos sem nenhum
-endereço dentro de `dist_max` são **descartados silenciosamente**, e o output pode ter menos linhas que o
-input. A função só falha se *nenhum* ponto encontrar endereço. Isso contrasta com `geocode()`, que preserva
-todas as linhas via `LEFT JOIN` e devolve `NA`.
+endereço dentro de `dist_max`, e pontos sem coordenadas, são **descartados com um aviso** que diz quantos são
+(um aviso por motivo, mesmo com `verboso = FALSE`), e o output pode ter menos linhas que o input. Se *nenhum*
+ponto encontrar endereço, o output é uma tabela vazia com as mesmas colunas, e não um erro. Isso contrasta com
+`geocode()`, que preserva todas as linhas via `LEFT JOIN` e devolve `NA`.
 
 ### busca_por_cep()
 
@@ -556,7 +562,7 @@ usuário veja o que não foi achado. Se *nenhum* CEP for encontrado, a função 
 | Tabelas CNEFE baixadas | 8 (todas) | 1 | 1 |
 | Extensão espacial DuckDB | Não | **Sim** | Não |
 | Como limita municípios | Colunas UF+município do input (obrigatórias) | Não limita (um retângulo em volta de todos os pontos + `dist_max`) | Não limita |
-| Linhas do input preservadas | Sim (`LEFT JOIN`, `NA` se não achou) | **Não** (`INNER JOIN`, descarta) | Não (dedup + 1:N) |
+| Linhas do input preservadas | Sim (`LEFT JOIN`, `NA` se não achou) | **Não** (`INNER JOIN`, descarta com aviso) | Não (dedup + 1:N) |
 | Desconecta o DuckDB | Sim (+ `on.exit` guardado) | Sim (+ `on.exit` guardado) | Sim (só via `on.exit`) |
 
 ---

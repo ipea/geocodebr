@@ -1,11 +1,12 @@
+import warnings
+
 import pytest
 import pyarrow as pa
-from shapely import LineString
+from shapely import LineString, Point
 
 gpd = pytest.importorskip("geopandas")
 
 from geocodebr import geocode_reverso
-from geocodebr.errors import SemCorrespondenciaError
 
 
 def test_geocode_reverso_with_duckdb_spatial(cnefe_cache):
@@ -176,8 +177,21 @@ def test_geocode_reverso_no_address_within_radius(cnefe_cache):
         crs="EPSG:4674",
     )
 
-    with pytest.raises(SemCorrespondenciaError, match="Nenhum endereco proximo"):
-        geocode_reverso(pontos, dist_max=500, verboso=False)
+    # tabela vazia, com as colunas de um resultado normal, e aviso
+    with pytest.warns(UserWarning) as avisos:
+        out = geocode_reverso(pontos, dist_max=500, verboso=False)
+
+    assert [str(a.message) for a in avisos] == [
+        "1 ponto ficou fora do output: nenhum endereço num raio de 500 metros. "
+        "Para ampliar a busca, aumente `dist_max`."
+    ]
+    assert isinstance(out, gpd.GeoDataFrame)
+    assert out.crs.to_epsg() == 4674
+    assert len(out) == 0
+    assert list(out.columns) == [
+        "id", "estado", "municipio", "logradouro", "cep", "localidade",
+        "distancia_metros", "geometry",
+    ]
 
 
 def test_validate_points_bbox_rejects_point_outside_brazil():
@@ -199,7 +213,7 @@ def test_validate_points_bbox_rejects_point_outside_brazil():
 
 def test_geocode_reverso_mixed_input_drops_unmatched_points(cnefe_cache):
     # caso misto: o ponto com endereco no raio volta, o ponto sem endereco a
-    # dist_max e descartado silenciosamente (join interno) — output < input
+    # dist_max sai do output (join interno), com aviso — output < input
     cnefe_cache(
         pa.table(
             {
@@ -220,8 +234,57 @@ def test_geocode_reverso_mixed_input_drops_unmatched_points(cnefe_cache):
         crs="EPSG:4674",
     )
 
-    out = geocode_reverso(pontos, dist_max=1000, verboso=False)
+    with pytest.warns(UserWarning, match="^1 ponto ficou fora do output: nenhum"):
+        out = geocode_reverso(pontos, dist_max=1000, verboso=False)
 
     assert len(out) == 1
     assert out["id"].tolist() == [1]
     assert out["logradouro"].tolist() == ["AVENIDA PROXIMA"]
+
+
+def test_geocode_reverso_drops_points_without_coordinates(cnefe_cache):
+    # issue #133: ponto vazio, geometria ausente e ponto com so uma coordenada
+    cnefe_cache(
+        pa.table(
+            {
+                "estado": ["DF"],
+                "municipio": ["BRASILIA"],
+                "logradouro": ["AVENIDA PROXIMA"],
+                "cep": ["70000000"],
+                "localidade": ["CENTRO"],
+                "lon": [-47.9000],
+                "lat": [-15.8000],
+            }
+        ),
+        "municipio_logradouro_cep_localidade",
+    )
+    valido = Point(-47.9001, -15.8001)
+    pontos = gpd.GeoDataFrame(
+        {"id": [1, 2, 3, 4, 5]},
+        # a longitude do ponto 4 fica fora do Brasil, mas ele nao tem latitude
+        geometry=[Point(), valido, None, Point(-120, float("nan")), valido],
+        crs="EPSG:4674",
+    )
+
+    with pytest.warns(UserWarning) as avisos:
+        out = geocode_reverso(pontos, dist_max=1000, verboso=False)
+
+    assert out["id"].tolist() == [2, 5]
+    assert [str(a.message) for a in avisos] == [
+        "3 pontos ficaram fora do output: sem coordenadas."
+    ]
+
+    # todos os pontos encontram endereco: nenhum aviso
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = geocode_reverso(pontos.iloc[[1, 4]], dist_max=1000, verboso=False)
+    assert out["id"].tolist() == [2, 5]
+
+
+@pytest.mark.parametrize("geometria", [[Point()], [None], []])
+def test_geocode_reverso_rejects_input_without_coordinates(geometria):
+    pontos = gpd.GeoDataFrame(
+        {"id": range(len(geometria))}, geometry=geometria, crs="EPSG:4674"
+    )
+    with pytest.raises(ValueError, match="Nenhum ponto do input tem coordenadas"):
+        geocode_reverso(pontos, verboso=False)
