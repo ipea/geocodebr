@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -41,8 +42,9 @@ def definir_pasta_cache(path: str | None, verboso: bool = True) -> str:
     Parameters
     ----------
     path : str ou None
-        O caminho para o diretório usado para armazenar os dados em cache.
-        Se `None`, o pacote usará o diretório padrão do pacote.
+        O caminho para o diretório usado para armazenar os dados em cache. Um
+        caminho relativo é convertido no caminho completo a partir da pasta de
+        trabalho atual. Se `None`, o pacote usará o diretório padrão do pacote.
     verboso : bool, opcional
         Indica se uma mensagem de confirmação deve ser exibida. O padrão é
         `True`.
@@ -59,8 +61,17 @@ def definir_pasta_cache(path: str | None, verboso: bool = True) -> str:
     # retoma pasta padrão do pacote
     >>> definir_pasta_cache(path=None)
     """
-    cache_dir = Path(listar_pasta_cache_padrao()) if path is None else Path(path)
-    cache_dir = cache_dir.expanduser()
+    if path is None:
+        cache_dir = Path(listar_pasta_cache_padrao())
+    elif not str(path).strip():
+        raise ValueError(
+            "`path` não pode ser vazio. Use `None` para voltar à pasta padrão do pacote."
+        )
+    else:
+        # caminho completo: um caminho relativo passaria a apontar para outra
+        # pasta assim que a pasta de trabalho mudasse. Nao usa Path.resolve(),
+        # que pode trocar a letra de uma unidade de rede (L:) pelo caminho dela
+        cache_dir = Path(os.path.abspath(Path(path).expanduser()))
 
     config_file = Path(listar_arquivo_config())
     config_file.parent.mkdir(parents=True, exist_ok=True)
@@ -120,32 +131,68 @@ def listar_dados_cache(print_tree: bool = False) -> list[str]:
 
 
 def deletar_pasta_cache() -> str:
-    """Deleta todos os arquivos da pasta de cache do geocodebr.
+    """Deleta a pasta de cache do geocodebr.
+
+    Deleta os dados do CNEFE salvos na pasta de cache. Se a pasta de cache é a
+    padrão do pacote, ela é apagada inteira. Se foi escolhida com
+    `definir_pasta_cache()`, são apagadas apenas as subpastas
+    `geocodebr_data_release_*`, criadas pelo pacote; a pasta e os outros
+    arquivos dentro dela são mantidos.
 
     Returns
     -------
     str
-        O caminho do diretório de cache deletado.
+        O caminho do diretório de cache.
     """
-    cache_dir = Path(listar_pasta_cache())
-    if cache_dir.exists():
-        shutil.rmtree(cache_dir)
-    confirm(f"Deletada a pasta de cache que se encontrava em {cache_dir}.")
-    return str(cache_dir)
+    cache_dir = listar_pasta_cache()
+    # caminho completo e sem "..", que enganaria o is_relative_to() abaixo
+    pasta = Path(os.path.abspath(cache_dir))
+
+    # a pasta padrao pertence so ao geocodebr, entao e apagada inteira. Uma
+    # pasta escolhida pelo usuario pode ter arquivos dele
+    if pasta.is_relative_to(listar_pasta_cache_padrao()):
+        if pasta.exists():
+            shutil.rmtree(pasta)
+            confirm(f"Deletada a pasta de cache que se encontrava em {pasta}.")
+        else:
+            confirm("Nenhum dado em cache local")
+        return cache_dir
+
+    apagar = _pastas_de_release(pasta)
+    for path in apagar:
+        shutil.rmtree(path)
+
+    if apagar:
+        confirm(
+            f"Apagados os dados do CNEFE que estavam em {pasta}. A pasta foi "
+            "mantida, assim como qualquer outro arquivo dentro dela."
+        )
+    else:
+        confirm(
+            "Nenhuma subpasta de dados do geocodebr (geocodebr_data_release_*) "
+            f"foi encontrada em {pasta}. Nada foi apagado."
+        )
+    return cache_dir
 
 
-def apaga_data_release_antigo(data_release: str) -> str:
-    cache_dir = Path(listar_pasta_cache())
+def _pastas_de_release(cache_dir: Path) -> list[Path]:
+    """Subpastas de dados criadas pelo geocodebr, uma por release do CNEFE.
+
+    Espelha ``pastas_de_release()`` em ``r-package/R/cache.R``.
+    """
     if not cache_dir.exists():
-        return str(cache_dir)
-
-    release_dirs = [
+        return []
+    return [
         path
         for path in cache_dir.iterdir()
         if path.is_dir() and path.name.startswith("geocodebr_data_release_")
     ]
+
+
+def apaga_data_release_antigo(data_release: str) -> str:
+    cache_dir = Path(listar_pasta_cache())
     expected = cache_dir / f"geocodebr_data_release_{data_release}"
-    stale_dirs = [path for path in release_dirs if path != expected]
+    stale_dirs = [path for path in _pastas_de_release(cache_dir) if path != expected]
     for path in stale_dirs:
         shutil.rmtree(path)
     return str(cache_dir)

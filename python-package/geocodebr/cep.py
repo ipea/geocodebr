@@ -85,7 +85,7 @@ def busca_por_cep(
             f"""
             CREATE OR REPLACE TEMP TABLE output_df AS
             SELECT cep, estado, municipio, logradouro, localidade, lon, lat
-            FROM read_parquet('{path_to_parquet}')
+            FROM read_parquet({sql_string(path_to_parquet)})
             WHERE cep IN ({unique_ceps})
             """
         )

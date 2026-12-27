@@ -11,6 +11,9 @@ register_cnefe_table <- function(con, match_type, pasta_dados, resultado_complet
   # build path to local file
   path_to_parquet <- caminho_parquet(cnefe_table_name, pasta_dados)
 
+  # aspas via DBI: o caminho pode ter apostrofo
+  path_to_parquet <- DBI::dbQuoteString(con, path_to_parquet)
+
 
 
   # # ----------------------------------------------------------------------------
@@ -74,7 +77,7 @@ register_cnefe_table <- function(con, match_type, pasta_dados, resultado_complet
               FROM input_padrao_db
           )
           SELECT * EXCLUDE ({cols_excluir})
-          FROM read_parquet('{path_to_parquet}') m
+          FROM read_parquet({path_to_parquet}) m
           WHERE m.estado IN (SELECT estado FROM unique_states)
                AND m.municipio IN (SELECT municipio FROM unique_munis);"
   )
@@ -131,6 +134,9 @@ register_unique_logradouros_table <- function(con, match_type, pasta_dados) {
 
   # path to parquet
   path_to_parquet <- caminho_parquet(cnefe_table_name, pasta_dados)
+
+  # aspas via DBI: o caminho pode ter apostrofo
+  path_to_parquet <- DBI::dbQuoteString(con, path_to_parquet)
 
   # should use DISTINCT rows
   DISTINCT <- "DISTINCT"
@@ -225,7 +231,7 @@ register_unique_logradouros_table <- function(con, match_type, pasta_dados) {
             )
 
           SELECT {DISTINCT} {select_cols}
-              FROM read_parquet('{path_to_parquet}') m
+              FROM read_parquet({path_to_parquet}) m
               WHERE m.estado IN (SELECT estado FROM unique_states)
                 AND m.municipio IN (SELECT municipio FROM unique_munis);"
     )

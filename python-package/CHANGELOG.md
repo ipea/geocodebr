@@ -59,6 +59,31 @@
   input tem coordenadas, a função agora para com uma mensagem clara. Antes,
   parava com um `TypeError` que não explicava o problema
   ([issue #133](https://github.com/ipea/geocodebr/issues/133)).
+- `deletar_pasta_cache()`: a função não apaga mais os arquivos do usuário.
+  Antes, se a pasta escolhida com `definir_pasta_cache()` tivesse outros
+  arquivos, a função apagava tudo; com `definir_pasta_cache("")`, apagava o
+  conteúdo da pasta de trabalho. Agora, numa pasta escolhida pelo usuário, ela
+  apaga apenas as subpastas `geocodebr_data_release_*`, criadas pelo pacote, e
+  mantém a pasta e o resto do conteúdo. A pasta padrão do pacote continua sendo
+  apagada inteira.
+- `definir_pasta_cache()`: a função agora salva o caminho completo da pasta.
+  Antes, um caminho relativo (e.g. `"dados"`) passava a apontar para outra pasta
+  quando a pasta de trabalho mudava, e os dados eram baixados de novo. A função
+  também para com `ValueError` quando o caminho é vazio. Quem usou um caminho
+  relativo ou `""` numa versão anterior deve chamar `definir_pasta_cache()` de
+  novo, e pode ter dados em subpastas `geocodebr_data_release_*` de antigas
+  pastas de trabalho.
+- Download do CNEFE: a página de erro que um proxy devolve no lugar do arquivo
+  não é mais salva no cache como se fosse um arquivo de dados. Antes, todas as
+  chamadas seguintes falhavam, até que o cache fosse apagado. Arquivos
+  incompletos que já estejam no cache são baixados de novo automaticamente. Duas
+  sessões do Python também podem baixar os dados ao mesmo tempo para a mesma
+  pasta.
+- `geocode()`, `geocode_reverso()` e `busca_por_cep()` agora funcionam quando o
+  caminho da pasta de cache tem um apóstrofo (e.g. `C:/Users/d'avila`).
+- `cache=False`: a pasta temporária com os dados baixados (até 1,2 GB por
+  chamada) agora é apagada quando a sessão do Python termina, como no pacote R.
+  Antes, ela nunca era apagada.
 
 ## [0.2.0] - 2026-10-01
 

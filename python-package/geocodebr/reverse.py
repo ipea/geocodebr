@@ -12,7 +12,7 @@ from .constants import RESERVED_COLUMN_NAMES_REVERSO
 from .db import close_geocodebr_db, create_geocodebr_db
 from .download_cnefe import download_cnefe
 from .geo import table_coords_to_geodataframe
-from .utils import check_clean_colnames, quote_ident, db_table_columns
+from .utils import check_clean_colnames, quote_ident, sql_string, db_table_columns
 
 if TYPE_CHECKING:
     import geopandas as gpd
@@ -138,7 +138,7 @@ def geocode_reverso(
             FROM (
               SELECT estado, municipio, logradouro, cep, localidade,
                      lon::DOUBLE AS lon, lat::DOUBLE AS lat
-              FROM read_parquet('{path_to_parquet}')
+              FROM read_parquet({sql_string(path_to_parquet)})
               WHERE lon BETWEEN {xmin} AND {xmax}
                 AND lat BETWEEN {ymin} AND {ymax}
             )

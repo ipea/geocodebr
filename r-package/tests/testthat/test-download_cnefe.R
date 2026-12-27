@@ -8,6 +8,11 @@ tester <- function(tabela = "municipio_localidade", verboso = TRUE, cache = TRUE
   download_cnefe(tabela, verboso, cache)
 }
 
+# em vez de baixar, grava um parquet minimo em cada destino
+download_de_mentira <- function(requests, dest_files, verboso) {
+  grava_parquet(dest_files)
+}
+
 test_that("errors with incorrect input", {
   expect_error(tester(tabela = 'banana'))
   expect_error(tester(tabela = 1))
@@ -34,7 +39,7 @@ test_that("returns the path to the directory where the files were saved", {
 
 test_that("accepts a vector with more than one tabela name", {
   local_mocked_bindings(
-    perform_requests_in_parallel = function(...) TRUE
+    perform_requests_in_parallel = download_de_mentira
   )
 
   result <- tester(tabela = c("municipio", "municipio_cep"), cache = FALSE)
@@ -45,7 +50,7 @@ test_that("accepts a vector with more than one tabela name", {
 
 test_that("a vector with a duplicated tabela name does not error nor download twice", {
   local_mocked_bindings(
-    perform_requests_in_parallel = function(...) TRUE
+    perform_requests_in_parallel = download_de_mentira
   )
 
   expect_no_error(
@@ -79,11 +84,9 @@ test_that("cache usage is controlled by the cache argument", {
     )
 
   # using a mocked binding for perform_requests_in_parallel here just to save us
-  # some time. as long as none of its elements is a failed request, the function
-  # will make download_files return the path to the files that would be
-  # downloaded, which is basically what we want to test here
+  # some time. what we want to test here is the path to the files
   local_mocked_bindings(
-    perform_requests_in_parallel = function(...) TRUE
+    perform_requests_in_parallel = download_de_mentira
   )
 
   result <- tester(cache = FALSE)
@@ -208,20 +211,83 @@ test_that("geocode_core() passa um subconjunto reduzido quando logradouro/numero
   expect_setequal(tabela_capturada, tabelas_sem_logradouro_numero)
 })
 
-# test_that("errors if could not download one or more files", {
-#   local_mocked_bindings(
-#     perform_requests_in_parallel = function(...) {
-#       httr2::req_perform_parallel(
-#         list(httr2::request("FAILURE")),
-#         on_error = "continue"
-#       )
-#     }
-#   )
+# downloads que falham -----------------------------------------------------
 #
-#   expect_error(
-#     tester(cache = FALSE),
-#     class = "geocodebr_error_cnefe_download_failed"
-#   )
-#
-#   expect_snapshot(tester(cache = FALSE), error = TRUE, cnd_class = TRUE)
-# })
+# o download de mentira grava, para cada tabela, o conteudo indicado: "ok" (um
+# parquet completo), "corte" (so o comeco dele), "html" (a pagina de um proxy),
+# "vazio" ou "nada" (conexao recusada: o arquivo nem e criado)
+
+baixa_assim <- function(conteudo) {
+  function(requests, dest_files, verboso) {
+    tabelas <- fs::path_ext_remove(basename(purrr::map_chr(requests, "url")))
+    baixadas <<- c(baixadas, tabelas)
+
+    for (i in seq_along(dest_files)) {
+      arquivo <- dest_files[[i]]
+      tipo <- conteudo[[tabelas[[i]]]]
+
+      if (tipo == "nada") next
+      if (tipo == "vazio") file.create(arquivo)
+      if (tipo == "html") writeLines("<html>Acesso bloqueado</html>", arquivo)
+      if (tipo %in% c("ok", "corte")) grava_parquet(arquivo)
+      if (tipo == "corte") {
+        bytes <- readBin(arquivo, "raw", n = file.size(arquivo))
+        writeBin(head(bytes, length(bytes) %/% 2), arquivo)
+      }
+    }
+  }
+}
+baixadas <- character(0)
+
+test_that("download que falha da erro e nao deixa arquivo incompleto no cache", {
+  base <- local_cache_isolado()
+  dir_dados <- dirname(caminho_parquet("municipio"))
+
+  for (falha in c("corte", "html", "vazio", "nada")) {
+    unlink(dir_dados, recursive = TRUE)
+
+    local_mocked_bindings(
+      perform_requests_in_parallel = baixa_assim(
+        list(municipio = "ok", municipio_cep = falha)
+      )
+    )
+    expect_error(
+      tester(c("municipio", "municipio_cep"), verboso = FALSE),
+      "N\u00e3o foi poss\u00edvel baixar",
+      class = "geocodebr_error_cnefe_download_failed"
+    )
+
+    # so o arquivo completo fica, sem sobras de arquivos temporarios
+    expect_identical(list.files(dir_dados), "municipio.parquet", label = falha)
+
+    # e a chamada seguinte baixa apenas o que falta
+    baixadas <<- character(0)
+    local_mocked_bindings(
+      perform_requests_in_parallel = baixa_assim(list(municipio_cep = "ok"))
+    )
+    expect_no_error(tester(c("municipio", "municipio_cep"), verboso = FALSE))
+    expect_identical(baixadas, "municipio_cep", label = falha)
+  }
+})
+
+test_that("arquivo incompleto que ja estava no cache e baixado de novo", {
+  base <- local_cache_isolado()
+  dir_dados <- dirname(caminho_parquet("municipio"))
+  fs::dir_create(dir_dados)
+
+  grava_parquet(caminho_parquet("municipio"))
+  writeLines("Not Found", caminho_parquet("municipio_cep"))
+  file.create(caminho_parquet("municipio_localidade"))
+
+  baixadas <<- character(0)
+  local_mocked_bindings(
+    perform_requests_in_parallel = baixa_assim(
+      list(municipio_cep = "ok", municipio_localidade = "ok")
+    )
+  )
+  tabelas <- c("municipio", "municipio_cep", "municipio_localidade")
+  tester(tabelas, verboso = FALSE)
+
+  expect_setequal(baixadas, c("municipio_cep", "municipio_localidade"))
+  expect_true(all(parquet_completo(purrr::map_chr(tabelas, caminho_parquet))))
+})

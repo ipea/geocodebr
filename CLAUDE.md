@@ -321,7 +321,7 @@ tabelas). O download é paralelo (`httr2::req_perform_parallel`), das *releases*
 `ipeaGIT/padronizacao_cnefe`. A tag baixada é a constante `data_release` em `R/cache.R:1` (hoje `v0.5.0`)
 — **é essa constante que define a versão dos dados, e ela é hardcoded**. O cache fica em
 `{pasta_cache}/geocodebr_data_release_{data_release}/`, e `apaga_data_release_antigo()` remove releases
-anteriores. Só os arquivos ausentes são baixados (`setdiff`), então o custo é pago uma única vez.
+anteriores. Só os arquivos ausentes ou incompletos são baixados (`parquet_completo()`), então o custo é pago uma única vez.
 Com `cache = FALSE`, tudo vai para um `tempfile()` e é rebaixado a cada chamada.
 
 **Etapa 2 — padronização.** `enderecobr::padronizar_enderecos()` com `formato_estados = "sigla"` e

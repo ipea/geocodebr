@@ -77,6 +77,9 @@ busca_por_cep <- function(
     cnefe_dir
   )
 
+  # aspas via DBI: o caminho pode ter apostrofo
+  path_to_parquet <- DBI::dbQuoteString(con, path_to_parquet)
+
   # ceps string
   unique_ceps <- glue::glue_collapse(glue::single_quote(cep_padrao), sep = ",")
 
@@ -95,7 +98,7 @@ busca_por_cep <- function(
   # filtrar por uf ?
   query_filter_cnefe <- glue::glue(
     "SELECT {cols_to_keep}
-        FROM read_parquet('{path_to_parquet}') m
+        FROM read_parquet({path_to_parquet}) m
         WHERE m.cep IN ({unique_ceps});"
   )
 

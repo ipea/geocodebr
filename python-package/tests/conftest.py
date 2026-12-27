@@ -5,7 +5,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from geocodebr.cache import definir_pasta_cache, listar_arquivo_config
+from geocodebr.cache import definir_pasta_cache, listar_arquivo_config, listar_pasta_cache
 from geocodebr.constants import ALL_CNEFE_FILES, DATA_RELEASE
 from geocodebr.db import create_geocodebr_db
 from geocodebr.matching import create_output_db
@@ -35,6 +35,26 @@ def restore_empty_config():
     if existed:
         config_file.parent.mkdir(parents=True, exist_ok=True)
         config_file.write_text(previous, encoding="utf-8")
+
+
+@pytest.fixture
+def cache_isolado(tmp_path, monkeypatch):
+    """Redireciona a pasta de cache padrão e o arquivo de configuração.
+
+    Todo teste que apaga dados TEM que usar esta fixture: sem ela,
+    deletar_pasta_cache() apagaria o cache de verdade de quem roda os testes.
+    Definir LOCALAPPDATA não basta: no Windows o platformdirs a ignora.
+    """
+    monkeypatch.setattr(
+        "geocodebr.cache.listar_pasta_cache_padrao", lambda: str(tmp_path / "padrao")
+    )
+    monkeypatch.setattr(
+        "geocodebr.cache.listar_arquivo_config",
+        lambda: str(tmp_path / "config" / "cache_dir"),
+    )
+    # trava: a pasta em uso tem que ser temporaria
+    assert Path(listar_pasta_cache()).is_relative_to(tmp_path)
+    return tmp_path
 
 
 @pytest.fixture

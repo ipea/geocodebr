@@ -79,7 +79,32 @@ chamar a função.
 começam com `h3_`. Antes, uma coluna `h3_09` no input era sobrescrita sem aviso
 quando se usava `h3_res = 9`, e só nas linhas com coordenada encontrada, o que
 misturava valores antigos e novos na mesma coluna.
-
+- A função `deletar_pasta_cache()` não apaga mais os arquivos do usuário. Antes, se a
+pasta escolhida com `definir_pasta_cache()` tivesse outros arquivos, a função apagava
+tudo. Agora, numa pasta escolhida pelo usuário, ela apaga apenas as subpastas
+`geocodebr_data_release_*`, criadas pelo pacote, e mantém a pasta e o resto do
+conteúdo. A pasta padrão do pacote continua sendo apagada inteira. Arquivos `.parquet`
+das versões `v0.1.0` a `v0.2.1` salvos numa pasta escolhida pelo usuário precisam ser
+apagados manualmente, porque aquelas versões não usavam essas subpastas. A função
+também passa a dar erro quando não consegue apagar os dados. Antes, dizia que tinha
+apagado.
+- A limpeza automática de dados de releases antigos não apaga mais pastas do usuário
+que têm `geocodebr_data_release_` no meio do nome
+(e.g. `backup_geocodebr_data_release_v0.4.1`).
+- A função `definir_pasta_cache()` agora salva o caminho completo da pasta. Antes, um
+caminho relativo (e.g. `"dados"`) passava a apontar para outra pasta quando a pasta de
+trabalho mudava, e os dados eram baixados de novo. A função também para com erro quando
+o caminho é vazio (e.g. `Sys.getenv()` de uma variável que não existe). Antes, `""`
+significava a pasta de trabalho. Quem usou um caminho relativo ou `""` numa versão
+anterior deve chamar `definir_pasta_cache()` de novo, e pode ter dados em subpastas
+`geocodebr_data_release_*` de antigas pastas de trabalho.
+- Um download do CNEFE que falha não deixa mais um arquivo incompleto no cache. Antes,
+esse arquivo ficava salvo e todas as chamadas seguintes falhavam, até que o cache fosse
+apagado. Arquivos incompletos que já estejam no cache são baixados de novo
+automaticamente. Duas sessões do R também podem baixar os dados ao mesmo tempo para a
+mesma pasta.
+- As funções `geocode()`, `geocode_reverso()` e `busca_por_cep()` agora funcionam quando
+o caminho da pasta de cache tem um apóstrofo (e.g. `C:/Users/d'avila`).
 
 # geocodebr v0.7.0
 

@@ -95,10 +95,9 @@ download_cnefe <- function(tabela = "todas", verboso = TRUE, cache = TRUE) {
   # we only need to download data that hasn't been downloaded yet. note that if
   # cache=FALSE data_dir is always empty, so we download all required data
 
-  existing_files <- list.files(data_dir)
-
-  files_to_download <- setdiff(all_files, existing_files)
-  files_to_download <- data_urls[all_files %in% files_to_download]
+  # um arquivo incompleto, deixado por um download que falhou numa versao
+  # anterior do pacote, e baixado de novo
+  files_to_download <- data_urls[!parquet_completo(fs::path(data_dir, all_files))]
 
   if (length(files_to_download) == 0) {
     if (verboso) {
@@ -126,18 +125,50 @@ download_files <- function(data_dir, files_to_download, verboso) {
 
   dest_files <- fs::path(data_dir, basename(files_to_download))
 
-  responses <- perform_requests_in_parallel(requests, dest_files, verboso)
-
-  response_errored <- purrr::map_lgl(
-    responses,
-    function(r) inherits(r, "error")
+  # cada arquivo e baixado com um nome temporario e so recebe o nome final se
+  # estiver completo. O nome e unico por sessao, para que duas sessoes baixando
+  # ao mesmo tempo nao escrevam no mesmo arquivo
+  temp_files <- tempfile(
+    pattern = paste0(basename(dest_files), "_"),
+    tmpdir = data_dir,
+    fileext = ".part"
   )
+  on.exit(unlink(temp_files, expand = FALSE), add = TRUE)
 
-  if (any(response_errored)) {
+  # o conteudo dos arquivos diz se o download deu certo, e nao as respostas:
+  # cobre tambem downloads interrompidos, disco cheio e paginas de erro que um
+  # proxy devolve com status 200
+  perform_requests_in_parallel(requests, temp_files, verboso)
+
+  completos <- parquet_completo(temp_files)
+
+  # o rename pode falhar se outra sessao terminou antes e esta lendo o arquivo.
+  # Nesse caso o arquivo final ja esta completo, que e o que se confere abaixo
+  suppressWarnings(file.rename(temp_files[completos], dest_files[completos]))
+
+  if (!all(parquet_completo(dest_files))) {
     error_cnefe_download_failed()
   }
 
   return(dest_files)
+}
+
+# Todo arquivo parquet completo termina com os 4 bytes "PAR1". Arquivos que nao
+# existem, ou menores do que o menor parquet possivel, contam como incompletos
+parquet_completo <- function(arquivos) {
+  purrr::map_lgl(arquivos, function(arquivo) {
+    tamanho <- file.size(arquivo)
+
+    if (is.na(tamanho) || tamanho < 12) {
+      return(FALSE)
+    }
+
+    con <- file(arquivo, open = "rb")
+    on.exit(close(con))
+    seek(con, tamanho - 4)
+
+    identical(readBin(con, "raw", n = 4), charToRaw("PAR1"))
+  })
 }
 
 perform_requests_in_parallel <- function(requests, dest_files, verboso) {
@@ -166,8 +197,8 @@ perform_requests_in_parallel <- function(requests, dest_files, verboso) {
 error_cnefe_download_failed <- function() {
   geocodebr_error(
     c(
-      "Nao foi possivel baixar os dados do CNEFE.",
-      "i" = "Por favor, tente novamente."
+      "N\u00e3o foi poss\u00edvel baixar os dados do CNEFE.",
+      "i" = "Verifique a conex\u00e3o com a internet (inclusive proxy ou firewall) e o espa\u00e7o livre em disco, e tente novamente."
     ),
     call = rlang::caller_env(n = 2)
   )
