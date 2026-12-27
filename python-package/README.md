@@ -17,7 +17,7 @@ Estatísticos), publicado pelo IBGE.
 
 ## Instalação
 
-O pacote está disponível no PyPI:
+O pacote está disponível no PyPI e requer Python 3.11 ou superior:
 
 ```bash
 python -m pip install geocodebr
@@ -39,7 +39,7 @@ python -m pip install -e .
 
 Dependências principais:
 
-- `duckdb`: motor principal de dados e SQL.
+- `duckdb` (2.0.1 ou superior): motor principal de dados e SQL.
 - `pyarrow`: formato padrão de retorno e interoperabilidade com Parquet.
 - `enderecobr`: padronização dos endereços, garantindo paridade com o pacote R.
 - `polars`: processamento tabular interno, usado para integrar o `enderecobr`.

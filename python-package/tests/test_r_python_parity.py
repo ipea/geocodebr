@@ -21,6 +21,7 @@ import math
 import shutil
 import subprocess
 import textwrap
+import warnings
 from collections import Counter
 from pathlib import Path
 
@@ -318,7 +319,7 @@ def _run_python_busca_por_cep(resultado_gpd: bool) -> pa.Table:
 def test_geocode_reverso_matches_r(repo_root, r_lib, parity_cache, tmp_path, dist_max):
     gpd = pytest.importorskip("geopandas")
     _require_r_parity()
-    input_points, r_output = _run_r_geocode_reverso(
+    input_points, r_output, r_avisos = _run_r_geocode_reverso(
         repo_root=repo_root,
         lib=r_lib,
         cache_dir=parity_cache,
@@ -332,17 +333,25 @@ def test_geocode_reverso_matches_r(repo_root, r_lib, parity_cache, tmp_path, dis
         geometry=gpd.points_from_xy(input_df["lon"], input_df["lat"]),
         crs="EPSG:4674",
     )
-    py_output = _flatten_gpd_geometry(
-        geocode_reverso(
+    with warnings.catch_warnings(record=True) as avisos:
+        warnings.simplefilter("always")
+        py_result = geocode_reverso(
             pontos=points,
             dist_max=dist_max,
             verboso=False,
             cache=True,
             n_cores=1,
         )
-    )
+    py_output = _flatten_gpd_geometry(py_result)
+    py_avisos = [
+        str(a.message) for a in avisos if "fora do output" in str(a.message)
+    ]
 
     diffs = []
+    # os dois pacotes avisam, com o mesmo texto, quantos pontos ficaram de fora
+    assert py_avisos and "sem coordenadas" in py_avisos[0]
+    if py_avisos != r_avisos:
+        diffs.append(f"Warnings differ: Python={py_avisos}, R={r_avisos}")
     diffs += compare_schema(py_output, r_output)
     diffs += compare_row_count(py_output, r_output)
 
@@ -364,8 +373,7 @@ def test_geocode_reverso_matches_r(repo_root, r_lib, parity_cache, tmp_path, dis
             if py_vals != r_vals:
                 diffs.extend(_cell_diffs(col, py_vals, r_vals))
 
-        # a geometria do R passa por roundtrip 4674 -> 31983 -> 4674, com erro
-        # de ponto flutuante na casa de 1e-14 graus; comparar com tolerancia
+        # a geometria do output e o proprio ponto de input nos dois pacotes
         for col in ("lon_geom", "lat_geom"):
             py_vals = [py_rows[i][col] for i in sorted(py_rows)]
             r_vals = [r_rows[i][col] for i in sorted(r_rows)]
@@ -576,8 +584,8 @@ def _run_r_geocode_reverso(
     cache_dir: Path,
     output_path: Path,
     dist_max: int,
-) -> tuple[pa.Table, pa.Table]:
-    """Devolve (input_points, r_output)."""
+) -> tuple[pa.Table, pa.Table, list[str]]:
+    """Devolve (input_points, r_output, avisos do R)."""
     r_code = textwrap.dedent(
         r"""
         args <- commandArgs(trailingOnly = TRUE)
@@ -590,7 +598,23 @@ def _run_r_geocode_reverso(
         r"""
         # mesmos 10 pontos usados no teste R (tests/testthat/test-geocode_reverso.R)
         pontos <- readRDS(system.file("extdata/pontos.rds", package = "geocodebr"))
-        pontos <- pontos[1:10, ]
+        pontos <- pontos[1:10, "id"]
+
+        # mais 4 pontos em que o R e o Python ja divergiram: dois junto a limites
+        # municipais (BA e CE), um com o unico endereco a 995 m (MG) e um em Rio
+        # Branco (AC), a 980 m, onde a zona UTM 23S aumentava a distancia em 8%.
+        # O ultimo ponto eh vazio
+        dificeis <- sf::st_as_sf(
+          data.frame(
+            id = max(pontos$id) + 1:5,
+            lon = c(-39.76564184, -41.253238364, -42.578866, -67.69935991, NA),
+            lat = c(-11.59347856, -3.184648907, -21.119082, -10.085550363, NA)
+          ),
+          coords = c("lon", "lat"),
+          crs = 4674,
+          na.fail = FALSE
+        )
+        pontos <- rbind(pontos, dificeis)
 
         # input achatado em lon/lat para reproduzir o input do lado Python
         # (pontos.rds so pode ser lido pelo R)
@@ -603,12 +627,26 @@ def _run_r_geocode_reverso(
         input_path <- file.path(dirname(output_path), "reverso_input.parquet")
         arrow::write_parquet(input_df, input_path)
 
-        out <- geocodebr::geocode_reverso(
-          pontos = pontos,
-          dist_max = dist_max,
-          verboso = FALSE,
-          cache = TRUE,
-          n_cores = 1
+        avisos <- character()
+        out <- withCallingHandlers(
+          geocodebr::geocode_reverso(
+            pontos = pontos,
+            dist_max = dist_max,
+            verboso = FALSE,
+            cache = TRUE,
+            n_cores = 1
+          ),
+          warning = function(w) {
+            # o cli quebra as mensagens longas em varias linhas
+            msg <- gsub("\\s+", " ", cli::ansi_strip(conditionMessage(w)))
+            avisos <<- c(avisos, enc2utf8(msg))
+            invokeRestart("muffleWarning")
+          }
+        )
+        writeLines(
+          avisos,
+          file.path(dirname(output_path), "reverso_avisos.txt"),
+          useBytes = TRUE
         )
 
         # no R a geometria do output e o proprio ponto de input; aqui ela e
@@ -625,7 +663,8 @@ def _run_r_geocode_reverso(
     script_path.write_text(r_code, encoding="utf-8")
     input_path = output_path.parent / "reverso_input.parquet"
     _run_rscript(repo_root, script_path, [lib, cache_dir, output_path, dist_max])
-    return pq.read_table(input_path), pq.read_table(output_path)
+    avisos = (output_path.parent / "reverso_avisos.txt").read_text(encoding="utf-8")
+    return pq.read_table(input_path), pq.read_table(output_path), avisos.splitlines()
 
 
 # ---------------------------------------------------------------------------

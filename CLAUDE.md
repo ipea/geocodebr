@@ -157,7 +157,7 @@ python -m geocodebr._heap_patch         # Windows: gera python-geocodebr-sh.exe 
 ```
 
 Não há `R CMD check` equivalente: o portão do Python é `pytest` unitário verde na matriz de CI
-(`python-check.yaml`: Ubuntu/macOS/Windows × Python 3.10–3.14) **e** `pytest -m r_parity` verde
+(`python-check.yaml`: Ubuntu/macOS/Windows × Python 3.11–3.14) **e** `pytest -m r_parity` verde
 (`python-parity.yaml`). Publicação no PyPI via `python-publish-pypi.yaml` (ainda não usada).
 
 ---
@@ -188,7 +188,7 @@ um config por repositório — mas os três hooks operam sobre os arquivos de `r
 | Docs roxygen | Toda função exportada: `@param` (todos os args), `@return`, `@examples` executável |
 | Matriz de CI | Windows, macOS e Ubuntu (devel/release/oldrel) verdes — `.github/workflows/check.yaml` |
 | **Paridade R ↔ Python** | `pytest -m r_parity` verde (`python-parity.yaml`) sempre que `r-package/R/**` ou `python-package/geocodebr/**` mudar |
-| Python: `pytest -m "not r_parity"` | Todos passando na matriz `python-check.yaml` (3 SOs × Python 3.10–3.14) |
+| Python: `pytest -m "not r_parity"` | Todos passando na matriz `python-check.yaml` (3 SOs × Python 3.11–3.14) |
 | Python: docstrings | Toda função pública com docstring em pt-BR cobrindo todos os argumentos e o retorno |
 
 Padrão completo: `r-package-conventions.md` (regra global, path-scoped para `R/**/*.R`, `tests/**/*.R`,
@@ -475,14 +475,19 @@ como rede de segurança — o teste `dbIsValid()` é o que evita o aviso "Connec
 ### geocode_reverso()
 
 Apesar do nome sugerir simetria com `geocode()`, é um pipeline **completamente diferente**: não usa
-`callr`, não usa o laço de 25 etapas, não tem desempate, e delega quase tudo à extensão espacial do DuckDB
-via `duckspatial`. Roda no processo do próprio usuário.
+`callr`, não usa o laço de 25 etapas, não tem desempate, e faz a busca em SQL com a extensão espacial do DuckDB
+(instalada e carregada via `duckspatial`). Roda no processo do próprio usuário.
 
 **Etapa 1 — validação.** Exige `sf` com geometria **`POINT`** e **EPSG 4674** (aborta com outro CRS em vez
 de reprojetar). `dist_max` é limitado a `[500, 100000]` metros — **não é possível pedir raio menor que
-500 m**. Por fim, testa se a `st_bbox()` do conjunto cai dentro de um bounding box do Brasil hardcoded
-(`R/geocode_reverso.R:78-83`); como o teste é sobre a bbox **agregada**, um único ponto fora do país
-derruba a chamada inteira.
+500 m**. A longitude e a latitude de cada ponto são lidas uma única vez, direto da geometria, e delas saem o
+teste do Brasil, o retângulo da Etapa 3, a busca e a contagem dos pontos sem coordenadas. **Não trocar por
+`st_bbox()`, `st_coordinates()` ou `st_is_empty()`**: a primeira devolve o bbox guardado no objeto (`NA` ou
+desatualizado depois de `data.table::rbindlist()`, issue #133), a segunda troca coordenadas entre os pontos
+quando só alguns têm altitude, e a terceira não pega um ponto com só uma das coordenadas. Se nenhum ponto tem
+coordenadas, a função para com erro. Por fim, testa se a bbox do conjunto cai dentro de um bounding box do
+Brasil hardcoded; como o teste é sobre a bbox **agregada**, um único ponto fora do país derruba a chamada
+inteira.
 
 **Etapa 2 — dados.** Baixa **uma única tabela**, `municipio_logradouro_cep_localidade` — a **sem número**,
 a mesma usada por `busca_por_cep()`. Mudou na versão de desenvolvimento atual (antes era
@@ -491,31 +496,40 @@ numeração, e em troca o output do geocode reverso **não tem coluna de número
 `estado`, `municipio`, `logradouro`, `cep`, `localidade`. Abre o DuckDB com `load_spatial = TRUE`, que
 instala/carrega a extensão espacial.
 
-**Etapa 3 — recorte geográfico, por geometria e não por coluna.** Esta é a diferença conceitual central em
-relação ao `geocode()`: aqui o usuário **não informa** município nem UF. O pacote descobre os municípios
-candidatos com um join espacial `within` entre os pontos de input e
-`inst/extdata/munis_bbox_2022.parquet` — que contém **bounding boxes** dos municípios, não os polígonos
-reais. Isso devolve deliberadamente um superconjunto (bboxes vizinhas se sobrepõem), o que é seguro para
-não perder endereços na fronteira. Os códigos IBGE resultantes passam por
-`enderecobr::padronizar_municipios()`, e os nomes são interpolados direto na string SQL — daí o
-`gsub("'", "''")` para municípios com apóstrofo (`Olho d'Água`).
+**Etapa 3 — recorte geográfico, por coordenada e não por coluna.** Esta é a diferença conceitual central em
+relação ao `geocode()`: aqui o usuário **não informa** município nem UF. O CNEFE é filtrado por **um único
+retângulo** em volta de todos os pontos, alargado em `raio_graus` (`dist_max` convertido para graus com folga,
+ver Etapa 4). Com pontos espalhados pelo país isso carrega quase a tabela inteira, o que custa ~0,3 s. Até a
+v0.7.0 o recorte era pelos municípios cuja bounding box continha algum ponto, **sem** alargar por
+`dist_max`: perdia o endereço mais próximo quando ele ficava do outro lado do limite municipal, e o
+resultado de um ponto dependia dos outros pontos do input. `inst/extdata/munis_bbox_2022.parquet` só era
+usado ali e hoje não é lido por nenhuma função.
 
-**Etapa 4 — busca espacial em UTM.** CNEFE e pontos de input são reprojetados para **EPSG:31983**
-(SIRGAS 2000 / UTM 23S) para que as distâncias saiam em metros. Cria-se um buffer de `dist_max` em volta de
-cada ponto, faz-se um join `intersects` contra os endereços do CNEFE, e um
-`ROW_NUMBER() ... ORDER BY distancia_metros` mantém o **endereço mais próximo** de cada ponto. O resultado
-volta para EPSG 4674 antes de ser coletado.
+**Etapa 4 — busca pela distância na superfície da Terra, sem projeção.** Para cada endereço e cada ponto,
+calcula-se quantos metros vale 1 grau de longitude (`m_lon`) e 1 grau de latitude (`m_lat`) na sua latitude,
+no elipsoide GRS80; a distância entre os dois usa a média dos dois valores. Um join por `ST_DWithin()` **em
+graus**, com um raio folgado (`raio_graus`), só seleciona candidatos; o filtro exato, `distancia <= dist_max`
+em metros, vem depois. `MIN({'distancia': …, 'linha': rowid})` mantém o **endereço mais próximo** de cada ponto
+e, em caso de empate, o que vem primeiro no CNEFE. É a mesma consulta de `reverse.py` no Python
+(`_metros_por_grau()`). As colunas do usuário passam pelo DuckDB com nomes neutros (`v1`, `v2`, …), e a
+geometria do output é o próprio ponto de input, que não passa pelo DuckDB.
 
-> **EPSG:31983 é uma única zona UTM aplicada ao país inteiro.** A zona 23S é centrada em -45° de longitude,
-> então a distorção cresce conforme se afasta dela. Medido: erro de +0,2% em São Paulo, +0,7% em Salvador,
-> +3,6% em Manaus e **+8,3% em Rio Branco**. Isso afeta tanto a coluna `distancia_metros` quanto o raio
-> efetivo de busca do buffer. Ver o relatório de achados em `quality_reports/diagnoses/`.
+> **O que não trocar nessa consulta.** (1) A distância por uma projeção: até a v0.7.0 tudo ia para EPSG:31983
+> (UTM 23S), uma única zona para o país inteiro, e `distancia_metros` saía +0,7% em Salvador, +3,6% em Manaus e
+> **+8,3% em Rio Branco**, com perda de endereços dentro de `dist_max`. Contra a geodésica exata (`pyproj`), a
+> fórmula atual erra menos de 0,1 mm a 1 km e 0,5 m a 100 km. (2) A fórmula por `ST_Distance_Spheroid()`: com
+> `SET geometry_always_xy = true` ela acha os mesmos endereços, mas a busca fica até 5 vezes mais lenta (100 mil
+> pontos numa cidade, no Python: de 7,9 para 38,6 s), e o ganho de precisão só aparece com `dist_max` grande. (3)
+> `ST_DWithin()` por buffer + `intersects`: o buffer é um polígono de 32 lados, que perde endereços perto de
+> `dist_max`. (4) `MIN()` por `ROW_NUMBER()`: com 100 mil pontos numa cidade, o R passa de 7,5 para 25 s e de 0,4
+> para 3,7 GB.
 
 **Etapa 5 — output.** Retorna o `sf` de input acrescido das colunas do endereço encontrado e de
 `distancia_metros`, com a geometria movida para a última coluna. **O join é `INNER`**: pontos sem nenhum
-endereço dentro de `dist_max` são **descartados silenciosamente**, e o output pode ter menos linhas que o
-input. A função só falha se *nenhum* ponto encontrar endereço. Isso contrasta com `geocode()`, que preserva
-todas as linhas via `LEFT JOIN` e devolve `NA`.
+endereço dentro de `dist_max`, e pontos sem coordenadas, são **descartados com um aviso** que diz quantos são
+(um aviso por motivo, mesmo com `verboso = FALSE`), e o output pode ter menos linhas que o input. Se *nenhum*
+ponto encontrar endereço, o output é uma tabela vazia com as mesmas colunas, e não um erro. Isso contrasta com
+`geocode()`, que preserva todas as linhas via `LEFT JOIN` e devolve `NA`.
 
 ### busca_por_cep()
 
@@ -547,8 +561,8 @@ usuário veja o que não foi achado. Se *nenhum* CEP for encontrado, a função 
 | Isolamento em `callr` | Só no Windows com heap legado (RStudio) | Não | Não |
 | Tabelas CNEFE baixadas | 8 (todas) | 1 | 1 |
 | Extensão espacial DuckDB | Não | **Sim** | Não |
-| Como limita municípios | Colunas UF+município do input (obrigatórias) | Join espacial com bboxes | Não limita |
-| Linhas do input preservadas | Sim (`LEFT JOIN`, `NA` se não achou) | **Não** (`INNER JOIN`, descarta) | Não (dedup + 1:N) |
+| Como limita municípios | Colunas UF+município do input (obrigatórias) | Não limita (um retângulo em volta de todos os pontos + `dist_max`) | Não limita |
+| Linhas do input preservadas | Sim (`LEFT JOIN`, `NA` se não achou) | **Não** (`INNER JOIN`, descarta com aviso) | Não (dedup + 1:N) |
 | Desconecta o DuckDB | Sim (+ `on.exit` guardado) | Sim (+ `on.exit` guardado) | Sim (só via `on.exit`) |
 
 ---

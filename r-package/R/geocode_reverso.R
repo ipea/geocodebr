@@ -6,7 +6,12 @@
 #' distância máxima de busca.
 #'
 #' @param pontos Uma tabela de dados com classe espacial `sf data frame` no
-#'        sistema de coordenadas geográficas SIRGAS 2000, EPSG 4674.
+#'        sistema de coordenadas geográficas SIRGAS 2000, EPSG 4674. A tabela não
+#'        pode ter colunas com nomes que a função cria no output ou usa
+#'        internamente: `estado`, `municipio`, `logradouro`, `cep`,
+#'        `localidade`, `distancia_metros`, `rn` ou `tempidgeocodebr`.
+#'        Maiúsculas e minúsculas não fazem diferença. Uma coluna `geometry`
+#'        só é aceita se for a coluna de geometria da tabela.
 #' @param dist_max Integer. Distancia máxima aceitável (em metros) entre os
 #'        pontos de input e o endereço Por padrão, a distância é de 1000 metros.
 #' @template verboso
@@ -16,7 +21,11 @@
 #' @return Retorna o `sf data.frame` de input adicionado das colunas do endereço
 #'         encontrado. O output inclui uma coluna "distancia_metros" que indica
 #'         a distância entre o ponto de input e o endereço mais próximo
-#'         encontrado.
+#'         encontrado. Pontos sem coordenadas (geometria vazia) e pontos sem
+#'         nenhum endereço dentro de `dist_max` ficam fora do output, e a função
+#'         mostra um aviso com o número de pontos em cada caso. Se nenhum ponto
+#'         encontrar endereço, o output é uma tabela vazia, com as mesmas
+#'         colunas.
 #'
 #' @examplesIf identical(tolower(Sys.getenv("NOT_CRAN")), "true")
 #' library(geocodebr)
@@ -31,7 +40,7 @@
 #' # geocode reverso
 #' df_enderecos <- geocodebr::geocode_reverso(
 #'   pontos = pontos,
-#'   dist_max = 800,
+#'   dist_max = 5000,
 #'   verboso = TRUE
 #'   )
 #'
@@ -52,28 +61,74 @@ geocode_reverso <- function(
   checkmate::assert_logical(verboso)
   checkmate::assert_logical(cache)
 
-  # check if geometry type is POINT
-  if (any(sf::st_geometry_type(pontos) != 'POINT')) {
+  # check if geometry type is POINT. Uma geometria ausente (NULL) tem tipo NA e
+  # conta como ponto sem coordenadas
+  if (any(sf::st_geometry_type(pontos) != 'POINT', na.rm = TRUE)) {
     cli::cli_abort(
       "Input precisa ser um sf data frame com geometria do tipo POINT."
     )
   }
 
+  # o epsg eh NA quando o input nao tem CRS
   epsg <- sf::st_crs(pontos)$epsg
-  if (epsg != 4674) {
+  if (!isTRUE(epsg == 4674)) {
     cli::cli_abort(
       "Dados de input precisam estar com sistema de coordenadas geogr\u00e1ficas SIRGAS 2000, EPSG 4674."
     )
   }
 
-  # prep input -------------------------------------------------------
+  # nomes reservados: colunas que a propria funcao cria no output ou usa como
+  # chave interna, aqui ou no pacote Python (mesma lista nos dois). Sem esta
+  # checagem, o output teria colunas repetidas (e.g. 'logradouro'). A comparacao
+  # ignora maiusculas e minusculas porque o DuckDB trata 'CEP' e 'cep' como a
+  # mesma coluna. 'geometry' so eh conflito quando eh uma coluna comum: a coluna
+  # de geometria do output tem esse nome e a substituiria em silencio
+  cols_reservadas <- c(
+    'estado', 'municipio', 'logradouro', 'cep', 'localidade',
+    'distancia_metros', 'rn', 'tempidgeocodebr'
+  )
+  cols_conflito <- names(pontos)[
+    tolower(names(pontos)) %in% cols_reservadas |
+      (names(pontos) == 'geometry' & names(pontos) != attr(pontos, 'sf_column'))
+  ]
 
-  # converte pontos de input para data.frame
-  pontos$tempidgeocodebr <- 1:nrow(pontos)
+  if (length(cols_conflito) > 0) {
+    cols_conflito <- cli::cli_vec(
+      cols_conflito,
+      list("vec-sep2" = " e ", "vec-last" = " e ")
+    )
+    cli::cli_abort(c(
+      "O input tem colunas com nomes reservados.",
+      "x" = "A fun\u00e7\u00e3o {.fn geocode_reverso} cria ou usa internamente colunas com estes nomes, e por isso eles n\u00e3o podem estar no input.",
+      "i" = "Renomeie ou remova de {.arg pontos}: {.val {cols_conflito}}"
+    ))
+  }
 
+  # longitude e latitude de cada ponto (uma coluna por ponto), lidas direto da
+  # geometria. As funcoes do sf nao servem aqui:
+  # - st_bbox() devolve o bbox guardado no objeto, que fica NA ou desatualizado
+  #   depois de data.table::rbindlist()
+  # - st_coordinates() troca as coordenadas entre os pontos quando so alguns deles
+  #   tem altitude
+  # - st_is_empty() nao pega um ponto com so uma das coordenadas
+  coords <- vapply(
+    sf::st_geometry(pontos),
+    function(ponto) as.numeric(ponto)[1:2],
+    numeric(2)
+  )
+  com_coords <- colSums(is.na(coords)) == 0
+
+  if (!any(com_coords)) {
+    cli::cli_abort("Nenhum ponto do input tem coordenadas v\u00e1lidas.")
+  }
 
   # check if input falls within Brazil
-  bbox <- sf::st_bbox(pontos)
+  bbox <- c(
+    xmin = min(coords[1, com_coords]),
+    ymin = min(coords[2, com_coords]),
+    xmax = max(coords[1, com_coords]),
+    ymax = max(coords[2, com_coords])
+  )
 
   bbox_brazil <- data.frame(
     xmin = -73.99044997,
@@ -108,34 +163,65 @@ geocode_reverso <- function(
   )
 
   # rede de seguranca: garante que a conexao seja fechada mesmo se a funcao
-  # falhar no meio do caminho, inclusive quando ela para porque nenhum endereco
-  # proximo foi encontrado. O dbDisconnect() explicito mais abaixo continua sendo
-  # o fechamento normal, e o teste dbIsValid() evita o aviso
+  # falhar no meio do caminho. O dbDisconnect() explicito mais abaixo continua
+  # sendo o fechamento normal, e o teste dbIsValid() evita o aviso
   # "Connection already closed" quando a funcao termina sem erro
   on.exit(if (DBI::dbIsValid(conn)) duckdb::dbDisconnect(conn), add = TRUE)
 
-  # limita escopo de busca aos municipios  -------------------------------------------------------
-  # determine potential municipalities
-  munis <- system.file("extdata/munis_bbox_2022.parquet", package = "geocodebr") |>
-    duckspatial::ddbs_open_dataset()
+  # registra pontos de input -------------------------------------------------------
 
+  # as colunas do usuario passam pelo DuckDB com nomes neutros (v1, v2, ...) e
+  # recuperam o nome original no final. Assim, nomes com espaco, palavras
+  # reservadas de SQL ou pares como 'id' e 'ID' nao quebram a consulta
+  input_df <- as.data.frame(sf::st_drop_geometry(pontos))
+  nomes_input <- names(input_df)
+  names(input_df) <- sprintf("v%d", seq_along(input_df))
+  input_df$tempidgeocodebr <- seq_len(nrow(input_df))
+  duckdb::duckdb_register(conn, "pontos_input", input_df)
 
-  potential_munis <- duckspatial::ddbs_join(
-    x = pontos,
-    y = munis,
-    join = "within",
-    quiet = TRUE
-  ) |>
-    dplyr::pull(code_muni) |>
-    unique()
+  coords_df <- data.frame(
+    tempidgeocodebr = which(com_coords),
+    lon = coords[1, com_coords],
+    lat = coords[2, com_coords]
+  )
+  duckdb::duckdb_register(conn, "pontos_coords", coords_df)
 
-  potential_munis <- enderecobr::padronizar_municipios(potential_munis)
+  # busca do endereco mais proximo  -------------------------------------------------------
+  # Mesma busca do pacote Python (reverse.py): qualquer mudanca aqui precisa ser
+  # replicada la
 
-  # lida com munis com apostrofe no nome tipo Olho d'agua
-  potential_munis <- gsub("'", "''", potential_munis, fixed = TRUE)
+  # A distancia eh medida na superficie da Terra (elipsoide GRS80, o do SIRGAS
+  # 2000), e nao num mapa plano. Uma projecao UTM so eh precisa perto do seu
+  # meridiano central: com a zona 23S no pais inteiro, as distancias saiam ate
+  # 13% maiores no oeste do Acre, e o raio de busca ficava menor que dist_max.
+  #
+  # metros_por_grau: quantos metros vale 1 grau de longitude e 1 grau de latitude
+  # na latitude de cada ponto. A distancia entre dois pontos usa a media dos dois.
+  # Nao trocar por ST_Distance_Spheroid(): ela acha os mesmos enderecos (com SET
+  # geometry_always_xy = true), mas deixa a busca ate 5 vezes mais lenta
+  metros_por_grau <- "
+    radians(6378137.0) * cos(radians(lat)) /
+      sqrt(1 - 0.0066943800229 * pow(sin(radians(lat)), 2)) AS m_lon,
+    radians(6335439.3270839) /
+      pow(1 - 0.0066943800229 * pow(sin(radians(lat)), 2), 1.5) AS m_lat"
 
-  unique_munis <- paste(glue::glue("'{potential_munis}'"), collapse = ",")
-
+  # raio de busca em graus, com folga: nenhum grau de latitude vale menos que
+  # 110500 m, e o de longitude encolhe com o cosseno da latitude. Serve para
+  # achar os candidatos e para recortar o CNEFE a um retangulo em volta de todos
+  # os pontos. O filtro exato, em metros, vem depois.
+  # Os numeros entram na consulta via sprintf() porque glue() segue
+  # options(OutDec) e escreveria '0,5' quando o separador decimal eh a virgula
+  lat_max <- max(abs(bbox[c("ymin", "ymax")])) + dist_max / 110500
+  raio_graus <- dist_max / (110500 * cos(lat_max * pi / 180))
+  limites <- sprintf(
+    "lon BETWEEN %.10f AND %.10f AND lat BETWEEN %.10f AND %.10f",
+    bbox[["xmin"]] - raio_graus,
+    bbox[["xmax"]] + raio_graus,
+    bbox[["ymin"]] - raio_graus,
+    bbox[["ymax"]] + raio_graus
+  )
+  raio_graus <- sprintf("%.10f", raio_graus)
+  raio_metros <- sprintf("%.10f", dist_max)
 
   # build path to local file
   path_to_parquet <- caminho_parquet(
@@ -143,129 +229,80 @@ geocode_reverso <- function(
     cnefe_dir
   )
 
-  # create filtered_cnefe table, filter on the fly
-  cols_to_keep <- c(
-    "estado",
-    "municipio",
-    "logradouro",
-    "cep",
-    "localidade"
-  )
-
-  cols_to_keep_string <- paste0(cols_to_keep, collapse = ", ")
-
-  # Load CNEFE data and filter it to narrow search global scope of cnefe to the
-  # bounding box of input points
-  query_filter_cnefe <- glue::glue(
-    "CREATE OR REPLACE TEMP VIEW cnefe_tb AS
-        SELECT {cols_to_keep_string},
-               ST_Point(lon, lat)::GEOMETRY('EPSG:4674') AS geometry
-     FROM read_parquet('{path_to_parquet}') m
-          WHERE m.municipio IN ({unique_munis});"
-  )
-
-  DBI::dbExecute(conn, query_filter_cnefe)
-  # b <- duckspatial::ddbs_read_table(conn = conn, name = "cnefe_tb")
-  # duckspatial::ddbs_crs(con, "filtered_cnefe")
-  # ST_Point(lon, lat)::GEOMETRY('EPSG:4674') AS geom
-
-
-  # converte cnefe para UTM
-  cnefe_utm_duck <- duckspatial::ddbs_transform(
-    x = 'cnefe_tb',
-    y = 'EPSG:31983',
-    conn = conn,
-    quiet = TRUE
-  )
-
-  # converte pontos para UTM
-  input_utm_duck <- duckspatial::ddbs_transform(
-    x = pontos,
-    y = 'EPSG:31983',
-    conn = conn,
-    name = "pontos_utm",
-    overwrite = TRUE,
-    quiet = TRUE
-  )
-
-  # buffer around input points
-  buff <- duckspatial::ddbs_buffer(
-    x = "pontos_utm",
-    conn = conn,
-    distance = dist_max,
-    quiet = TRUE
-  )
-
-  # Lazy join - computation stays in DuckDB
-  suppressWarnings(
-    result <- duckspatial::ddbs_join(
-      x = cnefe_utm_duck,
-      y = buff,
-      join = "intersects", # intersects within
-      conn = conn,
-      name = "join_result",
-      overwrite = TRUE,
-      quiet = TRUE
-    )
-  )
-
-  # Get column names from both tables
-  cols_a <- DBI::dbGetQuery(conn, "SELECT column_name FROM (DESCRIBE pontos_utm)")$column_name
-  cols_b <- DBI::dbGetQuery(conn, "SELECT column_name FROM (DESCRIBE join_result)")$column_name
-
-  # Find overlapping columns (plus the ones you want to exclude anyway)
-  exclude_from_b <- unique(c(
-    "tempidgeocodebr", "geometry",
-    intersect(cols_a, cols_b)
+  DBI::dbExecute(conn, glue::glue(
+    "CREATE OR REPLACE TEMP TABLE cnefe_tb AS
+     SELECT *, ST_Point(lon, lat) AS geom, {metros_por_grau}
+     FROM (
+       SELECT estado, municipio, logradouro, cep, localidade,
+              lon::DOUBLE AS lon, lat::DOUBLE AS lat
+       FROM read_parquet('{path_to_parquet}')
+       WHERE {limites}
+     );"
   ))
 
-  exclude_clause <- paste0("EXCLUDE (", paste(exclude_from_b, collapse = ", "), ")")
+  DBI::dbExecute(conn, glue::glue(
+    "CREATE OR REPLACE TEMP TABLE pontos_tb AS
+     SELECT *, ST_Point(lon, lat) AS geom, {metros_por_grau}
+     FROM pontos_coords;"
+  ))
 
-  query <- glue::glue("
-    CREATE OR REPLACE TEMP TABLE output AS
-    SELECT * EXCLUDE (rn)
-    FROM (
-      SELECT
-        a.*,
-        b.* {exclude_clause},
-        ST_Distance(a.geometry, b.geometry) AS distancia_metros,
-        ROW_NUMBER() OVER (
-          PARTITION BY a.tempidgeocodebr
-          ORDER BY distancia_metros
-        ) AS rn
-      FROM pontos_utm AS a
-      JOIN join_result AS b
-        ON a.tempidgeocodebr = b.tempidgeocodebr
-    ) t
-    WHERE rn = 1
-    ORDER BY tempidgeocodebr
-    ")
-
-  DBI::dbExecute(conn, query)
-  # output <- duckspatial::ddbs_read_table(conn, name = "output")
-  # head(output)
-
-  output <- duckspatial::ddbs_transform(
-    x = "output",
-    conn = conn,
-    y = 'EPSG:4674',
-    quiet = TRUE
-  )
-
-  output <- duckspatial::ddbs_collect(output)
-
-
-  # TODO
-  if (nrow(output)==0){
-    stop("Nenhum endereco proximo foi encontrados")
-  }
-
-
-  output <- output |>
-    dplyr::select(-tempidgeocodebr) |>
-    dplyr::relocate(geometry, .after = dplyr::last_col())
+  # MIN() sobre o par (distancia, linha do CNEFE) devolve o endereco mais proximo
+  # e, em caso de empate, sempre o que vem primeiro no CNEFE. Eh varias vezes mais
+  # rapido que ROW_NUMBER() quando ha muitos enderecos por ponto
+  output <- DBI::dbGetQuery(conn, glue::glue(
+    "WITH candidatos AS (
+       SELECT p.tempidgeocodebr,
+              c.rowid AS linha,
+              (p.lon - c.lon) * (p.m_lon + c.m_lon) / 2 AS dx,
+              (p.lat - c.lat) * (p.m_lat + c.m_lat) / 2 AS dy,
+              sqrt(dx * dx + dy * dy) AS distancia
+       FROM pontos_tb AS p
+       JOIN cnefe_tb AS c
+         ON ST_DWithin(p.geom, c.geom, {raio_graus})
+     ),
+     mais_proximo AS (
+       SELECT tempidgeocodebr,
+              MIN({{'distancia': distancia, 'linha': linha}}) AS m
+       FROM candidatos
+       WHERE distancia <= {raio_metros}
+       GROUP BY tempidgeocodebr
+     )
+     SELECT i.*, c.estado, c.municipio, c.logradouro, c.cep, c.localidade,
+            mp.m.distancia AS distancia_metros
+     FROM mais_proximo AS mp
+     JOIN cnefe_tb AS c ON c.rowid = mp.m.linha
+     JOIN pontos_input AS i ON i.tempidgeocodebr = mp.tempidgeocodebr
+     ORDER BY i.tempidgeocodebr;"
+  ))
 
   duckdb::dbDisconnect(conn)
+
+  # avisa quantos pontos ficaram fora do output, e por que
+  n_sem_coords <- sum(!com_coords)
+  if (n_sem_coords > 0) {
+    cli::cli_warn(
+      "{n_sem_coords} ponto{?s} {?ficou/ficaram} fora do output: sem coordenadas."
+    )
+  }
+
+  n_sem_endereco <- sum(com_coords) - nrow(output)
+  if (n_sem_endereco > 0) {
+    raio <- sprintf("%.10g", dist_max)
+    cli::cli_warn(
+      "{n_sem_endereco} ponto{?s} {?ficou/ficaram} fora do output: nenhum
+      endere\u00e7o num raio de {raio} metros. Para ampliar a busca, aumente
+      {.arg dist_max}."
+    )
+  }
+
+  # output  -------------------------------------------------------
+
+  # a geometria do output eh o proprio ponto de input
+  geometria <- sf::st_geometry(pontos)[output$tempidgeocodebr]
+  output$tempidgeocodebr <- NULL
+  names(output)[seq_along(nomes_input)] <- nomes_input
+
+  output <- sf::st_sf(dplyr::as_tibble(output), geometry = geometria)
 
   return(output)
 }

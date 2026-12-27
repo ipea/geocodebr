@@ -4,6 +4,8 @@
 
 ### Alterado
 
+- O pacote agora requer `duckdb` 2.0.1 ou superior e, por consequência, Python
+  3.11 ou superior: o DuckDB 2.x não tem versão para o Python 3.10.
 - `geocode()`: nova ordem das etapas com número, a mesma do pacote R. As buscas
   por número exato com CEP ou bairro (`dn02`, `dn03` e, com logradouro por
   similaridade, `pn02`, `pn03`) passam a rodar antes de qualquer interpolação de
@@ -23,6 +25,40 @@
   (`da*` e `pa*`), o `desvio_metros` mede a dispersão dos pontos do CNEFE dos
   números vizinhos usados na interpolação, e não o erro da interpolação, que
   pode ser bem maior.
+- `geocode_reverso()`: a função agora para com uma mensagem clara quando o input
+  tem colunas com nomes que ela cria no output ou usa internamente (`estado`,
+  `municipio`, `logradouro`, `cep`, `localidade`, `distancia_metros`, `rn` ou
+  `tempidgeocodebr`, sem diferenciar maiúsculas de minúsculas), como no pacote
+  R. Antes, os campos de endereço encontrados saíam com o sufixo `_encontrado`
+  nesses casos, e as colunas `rn` e `distancia_metros` podiam levar a um
+  resultado errado. O mesmo vale para uma coluna comum chamada `geometry` quando
+  a coluna de geometria tem outro nome: antes, ela sumia do output sem aviso.
+- `geocode()`: a função agora para com uma mensagem clara quando o input tem
+  colunas com nomes que começam com `h3_`, como no pacote R. Antes, uma coluna
+  `h3_09` no input com `h3_res=9` gerava um erro obscuro do DuckDB.
+- `geocode_reverso()`: a distância agora é medida na superfície da Terra, e não
+  mais num mapa plano com uma única zona UTM (23S) para o país inteiro, como no
+  pacote R. Antes, a coluna `distancia_metros` saía em geral maior do que a
+  distância real: cerca de 0,2% na maioria dos pontos, 5% no oeste da Amazônia e
+  até 13% no extremo oeste do Acre. Por isso, alguns pontos com endereço dentro
+  de `dist_max` sumiam do output. O endereço encontrado continua o mesmo, mas o
+  valor de `distancia_metros` muda um pouco em quase todos os pontos. Quando dois
+  endereços estão exatamente à mesma distância, a função agora devolve sempre o
+  mesmo.
+- `geocode_reverso()`: a função agora emite um aviso com o número de pontos que
+  ficaram fora do output, por não terem coordenadas ou por não terem nenhum
+  endereço dentro de `dist_max`, como no pacote R. Antes, esses pontos sumiam do
+  output sem aviso. Quando nenhum ponto tem endereço dentro de `dist_max`, a
+  função devolve uma tabela vazia, com esse mesmo aviso, em vez de parar com
+  `SemCorrespondenciaError`.
+
+### Corrigido
+
+- `geocode_reverso()`: um input com alguma geometria ausente (`None`) não é mais
+  recusado: os outros pontos são processados normalmente. Se nenhum ponto do
+  input tem coordenadas, a função agora para com uma mensagem clara. Antes,
+  parava com um `TypeError` que não explicava o problema
+  ([issue #133](https://github.com/ipea/geocodebr/issues/133)).
 
 ## [0.2.0] - 2026-10-01
 

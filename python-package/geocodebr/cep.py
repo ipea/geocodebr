@@ -100,7 +100,7 @@ def busca_por_cep(
             values = ", ".join(f"({sql_string(value)})" for value in missing)
             con.execute(f"INSERT INTO output_df (cep) VALUES {values}")
         add_h3_columns(con, "output_df", h3_values)
-        result = con.execute("SELECT * FROM output_df").to_arrow_table()
+        result = con.sql("SELECT * FROM output_df").to_arrow_table()
 
         if resultado_gpd:
             return arrow_to_geodataframe(result)

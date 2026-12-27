@@ -14,7 +14,12 @@ geocode_reverso(
 }
 \arguments{
 \item{pontos}{Uma tabela de dados com classe espacial \verb{sf data frame} no
-sistema de coordenadas geográficas SIRGAS 2000, EPSG 4674.}
+sistema de coordenadas geográficas SIRGAS 2000, EPSG 4674. A tabela não
+pode ter colunas com nomes que a função cria no output ou usa
+internamente: \code{estado}, \code{municipio}, \code{logradouro}, \code{cep},
+\code{localidade}, \code{distancia_metros}, \code{rn} ou \code{tempidgeocodebr}.
+Maiúsculas e minúsculas não fazem diferença. Uma coluna \code{geometry}
+só é aceita se for a coluna de geometria da tabela.}
 
 \item{dist_max}{Integer. Distancia máxima aceitável (em metros) entre os
 pontos de input e o endereço Por padrão, a distância é de 1000 metros.}
@@ -36,7 +41,11 @@ número máximo de cores físicos disponíveis.}
 Retorna o \verb{sf data.frame} de input adicionado das colunas do endereço
 encontrado. O output inclui uma coluna "distancia_metros" que indica
 a distância entre o ponto de input e o endereço mais próximo
-encontrado.
+encontrado. Pontos sem coordenadas (geometria vazia) e pontos sem
+nenhum endereço dentro de \code{dist_max} ficam fora do output, e a função
+mostra um aviso com o número de pontos em cada caso. Se nenhum ponto
+encontrar endereço, o output é uma tabela vazia, com as mesmas
+colunas.
 }
 \description{
 Geocode reverso de coordenadas geográficas para endereços. A função recebe um
@@ -57,7 +66,7 @@ pontos <- pontos[1:3,]
 # geocode reverso
 df_enderecos <- geocodebr::geocode_reverso(
   pontos = pontos,
-  dist_max = 800,
+  dist_max = 5000,
   verboso = TRUE
   )
 

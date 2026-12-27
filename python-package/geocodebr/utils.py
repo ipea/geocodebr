@@ -37,7 +37,13 @@ def check_clean_colnames(columns: list[str]) -> None:
 
 
 def assert_no_reserved_columns(columns: list[str]) -> None:
-    reserved_cols = [col for col in columns if col in RESERVED_COLUMN_NAMES]
+    # nomes iniciados em "h3_" tambem sao reservados: colidem com as colunas
+    # criadas quando o usuario passa h3_res
+    reserved_cols = [
+        col
+        for col in columns
+        if col in RESERVED_COLUMN_NAMES or col.lower().startswith("h3_")
+    ]
     if reserved_cols:
         raise ValueError(
             "Reserved column names detected. "

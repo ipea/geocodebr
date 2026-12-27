@@ -26,7 +26,6 @@ importFrom(dplyr,
   select
 )
 importFrom(sf,
-  st_bbox,
   st_crs,
   st_geometry_type
 )
