@@ -9,7 +9,7 @@ from .match_types import (
     get_reference_table,
     tables_still_needed,
 )
-from .utils import quote_ident
+from .utils import quote_ident, sql_string
 
 
 def drop_obsolete_tables(
@@ -56,7 +56,7 @@ def register_cnefe_table(
     present = {
         r[0]
         for r in con.execute(
-            f"DESCRIBE SELECT * FROM read_parquet('{path_to_parquet}')"
+            f"DESCRIBE SELECT * FROM read_parquet({sql_string(path_to_parquet)})"
         ).fetchall()
     }
     exclude = [c for c in exclude if c in present]
@@ -72,7 +72,7 @@ def register_cnefe_table(
             SELECT DISTINCT estado FROM input_padrao_db
         )
         SELECT {projection}
-        FROM read_parquet('{path_to_parquet}') m
+        FROM read_parquet({sql_string(path_to_parquet)}) m
         WHERE m.estado IN (SELECT estado FROM unique_states)
           AND m.municipio IN (SELECT municipio FROM unique_munis)
         """
@@ -137,7 +137,7 @@ def register_unique_logradouros_table(
                 SELECT DISTINCT estado FROM input_padrao_db
             )
             SELECT {distinct} {select_cols_sql}
-            FROM read_parquet('{path_to_parquet}') m
+            FROM read_parquet({sql_string(path_to_parquet)}) m
             WHERE m.estado IN (SELECT estado FROM unique_states)
               AND m.municipio IN (SELECT municipio FROM unique_munis)
             """

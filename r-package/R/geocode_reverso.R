@@ -229,13 +229,16 @@ geocode_reverso <- function(
     cnefe_dir
   )
 
+  # aspas via DBI: o caminho pode ter apostrofo
+  path_to_parquet <- DBI::dbQuoteString(conn, path_to_parquet)
+
   DBI::dbExecute(conn, glue::glue(
     "CREATE OR REPLACE TEMP TABLE cnefe_tb AS
      SELECT *, ST_Point(lon, lat) AS geom, {metros_por_grau}
      FROM (
        SELECT estado, municipio, logradouro, cep, localidade,
               lon::DOUBLE AS lon, lat::DOUBLE AS lat
-       FROM read_parquet('{path_to_parquet}')
+       FROM read_parquet({path_to_parquet})
        WHERE {limites}
      );"
   ))

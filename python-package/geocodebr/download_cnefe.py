@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import atexit
+import shutil
 import tempfile
+import uuid
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -43,7 +46,7 @@ def download_cnefe(
         Indica se os dados do CNEFE devem ser salvos ou lidos do cache,
         reduzindo o tempo de processamento em chamadas futuras. O padrão é
         `True`. Quando `False`, os dados do CNEFE são baixados para um
-        diretório temporário.
+        diretório temporário, apagado quando a sessão do Python termina.
 
     Returns
     -------
@@ -64,12 +67,19 @@ def download_cnefe(
         cache_dir = Path(listar_pasta_cache())
     else:
         cache_dir = Path(tempfile.mkdtemp(prefix="geocodebr_temp"))
+        # como no R, onde o tempdir() da sessao e apagado no fim dela. Nao da
+        # para apagar antes: o caminho e devolvido a quem chamou
+        atexit.register(shutil.rmtree, cache_dir, ignore_errors=True)
 
     data_dir = cache_dir / f"geocodebr_data_release_{DATA_RELEASE}"
     data_dir.mkdir(parents=True, exist_ok=True)
 
-    existing = {path.name for path in data_dir.iterdir() if path.is_file()}
-    to_download = [(url, data_dir / Path(url).name) for url in urls if Path(url).name not in existing]
+    # um arquivo incompleto conta como ausente e e baixado de novo
+    to_download = [
+        (url, data_dir / file)
+        for url, file in zip(urls, files)
+        if not _parquet_completo(data_dir / file)
+    ]
 
     if not to_download:
         message_using_local_cnefe(verboso)
@@ -95,8 +105,9 @@ def _select_files(tabela: str | Iterable[str]) -> list[str]:
             f"`tabela` deve ser 'todas' ou um vetor com uma ou mais das "
             f"seguintes opções: {options}. Valores inválidos: {invalidas_str}."
         )
-    # Lista vazia (character(0) no R) e valida: devolve [] sem baixar nada
-    return [valid[t] for t in tabelas]
+    # Lista vazia (character(0) no R) e valida: devolve [] sem baixar nada.
+    # dict.fromkeys(): uma tabela repetida e baixada uma vez so, como no R
+    return [valid[t] for t in dict.fromkeys(tabelas)]
 
 
 def _download_files_parallel(
@@ -123,17 +134,48 @@ def _download_files_parallel(
 
     if erros:
         raise GeocodeBRError(
-            "Nao foi possivel baixar os dados do CNEFE. Por favor, tente novamente."
+            "Não foi possível baixar os dados do CNEFE. Verifique a conexão com a "
+            "internet (inclusive proxy ou firewall) e o espaço livre em disco, e "
+            "tente novamente."
         ) from erros[0]
 
 
 def _download_file(url: str, dest: Path) -> None:
-    tmp = dest.with_suffix(dest.suffix + ".part")
-    with requests.get(url, stream=True, timeout=120) as response:
-        response.raise_for_status()
-        with tmp.open("wb") as file:
-            for chunk in response.iter_content(chunk_size=1024 * 1024):
-                if chunk:
-                    file.write(chunk)
-    tmp.replace(dest)
+    # O arquivo e baixado com um nome temporario e so recebe o nome final se
+    # estiver completo. O nome e unico, para que duas sessoes baixando ao mesmo
+    # tempo nao escrevam no mesmo arquivo. Espelha download_files() em
+    # r-package/R/download_cnefe.R
+    tmp = dest.with_name(f"{dest.name}_{uuid.uuid4().hex}.part")
+    try:
+        with requests.get(url, stream=True, timeout=120) as response:
+            response.raise_for_status()
+            with tmp.open("wb") as file:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    if chunk:
+                        file.write(chunk)
+        # e.g. pagina de erro que um proxy devolve com status 200
+        if not _parquet_completo(tmp):
+            raise GeocodeBRError(f"Arquivo incompleto: {dest.name}")
+        try:
+            tmp.replace(dest)
+        except OSError:
+            # no Windows, falha se outra sessao terminou antes e esta lendo o
+            # arquivo. Nesse caso o arquivo final ja esta completo
+            if not _parquet_completo(dest):
+                raise
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _parquet_completo(path: Path) -> bool:
+    """Todo arquivo parquet completo termina com os 4 bytes ``PAR1``.
+
+    Arquivos que não existem, ou menores do que o menor parquet possível,
+    contam como incompletos.
+    """
+    if not path.is_file() or path.stat().st_size < 12:
+        return False
+    with path.open("rb") as file:
+        file.seek(-4, 2)
+        return file.read(4) == b"PAR1"
 

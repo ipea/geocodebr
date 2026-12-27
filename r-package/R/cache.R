@@ -19,8 +19,9 @@ listar_arquivo_config <- function() {
 #' é persistente entre sessões do R.
 #'
 #' @param path Uma string. O caminho para o diretório usado para armazenar os
-#'   dados em cache.  Se `NULL`, o pacote usará um diretório versionado salvo
-#'   dentro do diretório retornado por [tools::R_user_dir()].
+#'   dados em cache. Um caminho relativo é convertido no caminho completo a
+#'   partir da pasta de trabalho atual. Se `NULL`, o pacote usará um diretório
+#'   versionado salvo dentro do diretório retornado por [tools::R_user_dir()].
 #' @template verboso
 #'
 #' @return Retorna de forma invisível o caminho do diretório de cache.
@@ -38,8 +39,13 @@ definir_pasta_cache <- function(path, verboso = TRUE) {
 
   if (is.null(path)) {
     cache_dir <- listar_pasta_cache_padrao()
+  } else if (!nzchar(trimws(path))) {
+    error_pasta_cache_vazia()
   } else {
-    cache_dir <- fs::path_norm(path)
+    # caminho completo: um caminho relativo passaria a apontar para outra pasta
+    # assim que a pasta de trabalho mudasse. path.expand(), e nao
+    # fs::path_expand(), porque no Windows as duas dao pastas diferentes para "~"
+    cache_dir <- fs::path_abs(path.expand(path))
   }
 
   if (isTRUE(verboso)) {
@@ -130,7 +136,11 @@ listar_dados_cache <- function(print_tree = FALSE) {
 
 #' Deletar pasta de cache do geocodebr
 #'
-#' Deleta todos arquivos da pasta do cache.
+#' Deleta os dados do CNEFE salvos na pasta de cache. Se a pasta de cache é a
+#' padrão do pacote, ela é apagada inteira. Se foi escolhida com
+#' [definir_pasta_cache()], são apagadas apenas as subpastas
+#' `geocodebr_data_release_*`, criadas pelo pacote; a pasta e os outros arquivos
+#' dentro dela são mantidos.
 #'
 #' @return Retorna de forma invisível o caminho do diretório de cache.
 #'
@@ -141,9 +151,33 @@ listar_dados_cache <- function(print_tree = FALSE) {
 deletar_pasta_cache <- function() {
   cache_dir <- listar_pasta_cache()
 
-  unlink(cache_dir, recursive = TRUE)
+  # a pasta padrao pertence so ao geocodebr e pode ter dados de versoes antigas,
+  # salvos com outro nome (ate a v0.2.1), entao e apagada inteira. Uma pasta
+  # escolhida pelo usuario pode ter arquivos dele
+  pasta_padrao <- fs::path_has_parent(cache_dir, listar_pasta_cache_padrao())
 
-  message_removed_cache_dir(cache_dir)
+  if (pasta_padrao) {
+    apagar <- cache_dir[dir.exists(cache_dir)]
+  } else {
+    apagar <- pastas_de_release(cache_dir)
+  }
+
+  unlink(apagar, recursive = TRUE, expand = FALSE)
+
+  # unlink() nao da erro quando falha
+  if (any(dir.exists(apagar))) {
+    error_cache_nao_apagado(fs::path_abs(cache_dir))
+  }
+
+  if (length(apagar) > 0 && pasta_padrao) {
+    message_removed_cache_dir(fs::path_abs(cache_dir))
+  } else if (length(apagar) > 0) {
+    message_removed_release_dirs(fs::path_abs(cache_dir))
+  } else if (pasta_padrao) {
+    message_cache()
+  } else {
+    message_no_release_dirs(fs::path_abs(cache_dir))
+  }
 
   return(invisible(cache_dir))
 }
@@ -154,6 +188,53 @@ message_removed_cache_dir <- function(cache_dir) {
       "v" = "Deletada a pasta de cache que se encontrava em {.path {cache_dir}}."
     )
   )
+}
+
+message_removed_release_dirs <- function(cache_dir) {
+  geocodebr_message(
+    c(
+      "v" = "Apagados os dados do CNEFE que estavam em {.path {cache_dir}}.",
+      "i" = "A pasta foi mantida, assim como qualquer outro arquivo dentro dela."
+    )
+  )
+}
+
+message_no_release_dirs <- function(cache_dir) {
+  geocodebr_message(
+    c(
+      "i" = "Nenhuma subpasta de dados do geocodebr (geocodebr_data_release_*) foi encontrada em {.path {cache_dir}}. Nada foi apagado."
+    )
+  )
+}
+
+error_pasta_cache_vazia <- function() {
+  geocodebr_error(
+    c(
+      "`path` n\u00e3o pode ser vazio.",
+      "i" = "Use `NULL` para voltar \u00e0 pasta padr\u00e3o do pacote."
+    ),
+    call = rlang::caller_env()
+  )
+}
+
+error_cache_nao_apagado <- function(cache_dir) {
+  geocodebr_error(
+    c(
+      "N\u00e3o foi poss\u00edvel apagar todos os dados em {.path {cache_dir}}.",
+      "i" = "Feche outras sess\u00f5es que usem o geocodebr e tente novamente."
+    ),
+    call = rlang::caller_env()
+  )
+}
+
+
+# Subpastas de dados criadas pelo geocodebr dentro da pasta de cache, uma por
+# release do CNEFE. Sao filhas diretas da pasta de cache, entao nao ha motivo
+# para descer recursivamente
+pastas_de_release <- function(cache_dir) {
+  pastas <- list.dirs(cache_dir, recursive = FALSE)
+
+  return(pastas[startsWith(basename(pastas), "geocodebr_data_release_")])
 }
 
 
@@ -199,12 +280,7 @@ apaga_data_release_antigo <- function() {
 
   cache_dir <- listar_pasta_cache()
 
-  # pastas de release presentes no cache. Elas sao filhas diretas da pasta de
-  # cache, entao nao ha motivo para descer recursivamente
-  local_release_path <- list.dirs(cache_dir, recursive = FALSE)
-  local_release_path <- local_release_path[
-    grepl("geocodebr_data_release_", basename(local_release_path), fixed = TRUE)
-  ]
+  local_release_path <- pastas_de_release(cache_dir)
 
   if (length(local_release_path) == 0) {
     return(invisible(cache_dir))

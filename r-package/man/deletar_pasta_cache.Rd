@@ -10,7 +10,11 @@ deletar_pasta_cache()
 Retorna de forma invisível o caminho do diretório de cache.
 }
 \description{
-Deleta todos arquivos da pasta do cache.
+Deleta os dados do CNEFE salvos na pasta de cache. Se a pasta de cache é a
+padrão do pacote, ela é apagada inteira. Se foi escolhida com
+\code{\link[=definir_pasta_cache]{definir_pasta_cache()}}, são apagadas apenas as subpastas
+\verb{geocodebr_data_release_*}, criadas pelo pacote; a pasta e os outros arquivos
+dentro dela são mantidos.
 }
 \examples{
 \dontshow{if (identical(TRUE, FALSE)) withAutoprint(\{ # examplesIf}

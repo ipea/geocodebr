@@ -58,8 +58,7 @@ dados do CNEFE estão salvos;
 - `listar_dados_cache()` - lista todos os arquivos armazenados no *cache*;
 - `definir_pasta_cache()` - define uma pasta personalizada para ser usada como
 *cache*. Essa configuração é persistente entre diferentes sessões;
-- `deletar_pasta_cache()` - exclui a pasta de *cache*, bem como todos os
-arquivos que estavam armazenados dentro dela.
+- `deletar_pasta_cache()` - apaga os dados do CNEFE armazenados no *cache*.
 
 
 ## Onde os dados estão salvos
@@ -187,9 +186,12 @@ download_cnefe(
 
 ## Apagando o cache
 
-A função `deletar_pasta_cache()` exclui a pasta de *cache* e todos os arquivos
-salvos nela. Os dados serão baixados novamente na próxima vez que uma das
-funções do pacote for executada.
+A função `deletar_pasta_cache()` apaga os dados salvos no *cache*. Se a pasta de
+*cache* é a padrão do pacote, ela é apagada inteira. Se foi escolhida com
+`definir_pasta_cache()`, são apagadas apenas as subpastas
+`geocodebr_data_release_*`, criadas pelo pacote; a pasta e os outros arquivos
+dentro dela são mantidos. Os dados serão baixados novamente na próxima vez que
+uma das funções do pacote for executada.
 
 :::: {.columns .r-py .column-page}
 ::: {.column width="50%"}
