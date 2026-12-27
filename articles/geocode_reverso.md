@@ -96,7 +96,8 @@ Por padrão, a função busca pelo endereço mais próximo num raio
 aproximado de 1000 metros. No entanto, o usuário pode ajustar esse valor
 usando o parâmetro `dist_max` para definir a distância máxima (em
 metros) de busca. Se um ponto de *input* não tiver nenhum endereço
-próximo dentro do raio de busca, o ponto não é incluído no *output*.
+próximo dentro do raio de busca, o ponto não é incluído no *output*, e a
+função mostra um aviso com o número de pontos que ficaram de fora.
 
 > **Nota**
 >

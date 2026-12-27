@@ -72,7 +72,12 @@ distância máxima de busca.</p>
 
 <dl><dt id="arg-pontos">pontos<a class="anchor" aria-label="anchor" href="#arg-pontos"></a></dt>
 <dd><p>Uma tabela de dados com classe espacial <code>sf data frame</code> no
-sistema de coordenadas geográficas SIRGAS 2000, EPSG 4674.</p></dd>
+sistema de coordenadas geográficas SIRGAS 2000, EPSG 4674. A tabela não
+pode ter colunas com nomes que a função cria no output ou usa
+internamente: <code>estado</code>, <code>municipio</code>, <code>logradouro</code>, <code>cep</code>,
+<code>localidade</code>, <code>distancia_metros</code>, <code>rn</code> ou <code>tempidgeocodebr</code>.
+Maiúsculas e minúsculas não fazem diferença. Uma coluna <code>geometry</code>
+só é aceita se for a coluna de geometria da tabela.</p></dd>
 
 
 <dt id="arg-dist-max">dist_max<a class="anchor" aria-label="anchor" href="#arg-dist-max"></a></dt>
@@ -104,7 +109,11 @@ número máximo de cores físicos disponíveis.</p></dd>
     <p>Retorna o <code>sf data.frame</code> de input adicionado das colunas do endereço
 encontrado. O output inclui uma coluna "distancia_metros" que indica
 a distância entre o ponto de input e o endereço mais próximo
-encontrado.</p>
+encontrado. Pontos sem coordenadas (geometria vazia) e pontos sem
+nenhum endereço dentro de <code>dist_max</code> ficam fora do output, e a função
+mostra um aviso com o número de pontos em cada caso. Se nenhum ponto
+encontrar endereço, o output é uma tabela vazia, com as mesmas
+colunas.</p>
     </div>
 
     <div class="section level2">
@@ -121,21 +130,23 @@ encontrado.</p>
 <span class="r-in"><span><span class="co"># geocode reverso</span></span></span>
 <span class="r-in"><span><span class="va">df_enderecos</span> <span class="op">&lt;-</span> <span class="fu">geocodebr</span><span class="fu">::</span><span class="fu">geocode_reverso</span><span class="op">(</span></span></span>
 <span class="r-in"><span>  pontos <span class="op">=</span> <span class="va">pontos</span>,</span></span>
-<span class="r-in"><span>  dist_max <span class="op">=</span> <span class="fl">800</span>,</span></span>
+<span class="r-in"><span>  dist_max <span class="op">=</span> <span class="fl">5000</span>,</span></span>
 <span class="r-in"><span>  verboso <span class="op">=</span> <span class="cn">TRUE</span></span></span>
 <span class="r-in"><span>  <span class="op">)</span></span></span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> <span style="color: #00BBBB;">ℹ</span> Utilizando dados do CNEFE armazenados localmente</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">df_enderecos</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Simple feature collection with 1 feature and 7 fields</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Simple feature collection with 3 features and 7 fields</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Geometry type: POINT</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Dimension:     XY</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Bounding box:  xmin: -40.7334 ymin: -19.29416 xmax: -40.7334 ymax: -19.29416</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Bounding box:  xmin: -51.48249 ymin: -19.29416 xmax: -40.7334 ymax: 0.7707433</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Geodetic CRS:  SIRGAS 2000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tibble: 1 × 8</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tibble: 3 × 8</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>      id estado municipio logradouro        cep       localidade distancia_metros</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   <span style="color: #949494; font-style: italic;">&lt;int&gt;</span> <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>  <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>     <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>             <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>     <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>                 <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">1</span>     1 ES     COLATINA  CORREGO BOA VISTA 29700-005 SAO JOAO …             50.3</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">1</span>     1 ES     COLATINA  CORREGO BOA VISTA 29700-005 SAO JOAO …             50.2</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">2</span>     2 AP     MACAPA    PASSARELA 1       68913-000 COMUNIDAD…           <span style="text-decoration: underline;">1</span>443. </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">3</span>     3 AP     SANTANA   RUA GOIABAL       68935-000 IGARAPE D…           <span style="text-decoration: underline;">4</span>521. </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 1 more variable: geometry &lt;POINT [°]&gt;</span></span>
 </code></pre></div>
     </div>

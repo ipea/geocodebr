@@ -21,7 +21,12 @@ geocode_reverso(
 - pontos:
 
   Uma tabela de dados com classe espacial `sf data frame` no sistema de
-  coordenadas geográficas SIRGAS 2000, EPSG 4674.
+  coordenadas geográficas SIRGAS 2000, EPSG 4674. A tabela não pode ter
+  colunas com nomes que a função cria no output ou usa internamente:
+  `estado`, `municipio`, `logradouro`, `cep`, `localidade`,
+  `distancia_metros`, `rn` ou `tempidgeocodebr`. Maiúsculas e minúsculas
+  não fazem diferença. Uma coluna `geometry` só é aceita se for a coluna
+  de geometria da tabela.
 
 - dist_max:
 
@@ -52,6 +57,10 @@ geocode_reverso(
 Retorna o `sf data.frame` de input adicionado das colunas do endereço
 encontrado. O output inclui uma coluna "distancia_metros" que indica a
 distância entre o ponto de input e o endereço mais próximo encontrado.
+Pontos sem coordenadas (geometria vazia) e pontos sem nenhum endereço
+dentro de `dist_max` ficam fora do output, e a função mostra um aviso
+com o número de pontos em cada caso. Se nenhum ponto encontrar endereço,
+o output é uma tabela vazia, com as mesmas colunas.
 
 ## Exemplos
 
@@ -68,20 +77,22 @@ pontos <- pontos[1:3,]
 # geocode reverso
 df_enderecos <- geocodebr::geocode_reverso(
   pontos = pontos,
-  dist_max = 800,
+  dist_max = 5000,
   verboso = TRUE
   )
 #> ℹ Utilizando dados do CNEFE armazenados localmente
 
 head(df_enderecos)
-#> Simple feature collection with 1 feature and 7 fields
+#> Simple feature collection with 3 features and 7 fields
 #> Geometry type: POINT
 #> Dimension:     XY
-#> Bounding box:  xmin: -40.7334 ymin: -19.29416 xmax: -40.7334 ymax: -19.29416
+#> Bounding box:  xmin: -51.48249 ymin: -19.29416 xmax: -40.7334 ymax: 0.7707433
 #> Geodetic CRS:  SIRGAS 2000
-#> # A tibble: 1 × 8
+#> # A tibble: 3 × 8
 #>      id estado municipio logradouro        cep       localidade distancia_metros
 #>   <int> <chr>  <chr>     <chr>             <chr>     <chr>                 <dbl>
-#> 1     1 ES     COLATINA  CORREGO BOA VISTA 29700-005 SAO JOAO …             50.3
+#> 1     1 ES     COLATINA  CORREGO BOA VISTA 29700-005 SAO JOAO …             50.2
+#> 2     2 AP     MACAPA    PASSARELA 1       68913-000 COMUNIDAD…           1443. 
+#> 3     3 AP     SANTANA   RUA GOIABAL       68935-000 IGARAPE D…           4521. 
 #> # ℹ 1 more variable: geometry <POINT [°]>
 ```
